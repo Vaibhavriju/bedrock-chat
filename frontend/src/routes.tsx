@@ -1,4 +1,5 @@
 import App from './App.tsx';
+import MailAssistantPage from './pages/MailAssistantPage.tsx';
 import ChatPage from './pages/ChatPage.tsx';
 import NotFound from './pages/NotFound.tsx';
 import BotExplorePage from './pages/BotExplorePage.tsx';
@@ -24,6 +25,10 @@ const rootChildren = [
   {
     path: '/',
     element: <ChatPage />,
+  },
+  {
+    path: '/assistant',
+    element: <MailAssistantPage />,
   },
   {
     path: '/bot/my',
@@ -101,6 +106,7 @@ export const allPaths = getAllPaths(rootChildren);
 export const usePageLabel = () => {
   const { t } = useTranslation();
   const pageLabel: { path: (typeof allPaths)[number]; label: string }[] = [
+    { path: '/assistant', label: 'My Assistant' },
     { path: '/bot/my', label: t('bot.my.label.pageTitle') },
     { path: '/bot/discover', label: t('discover.pageTitle') },
     {
