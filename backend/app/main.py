@@ -15,6 +15,7 @@ from app.routes.bot import router as bot_router
 from app.routes.bot_store import router as bot_store_router
 from app.routes.conversation import router as conversation_router
 from app.routes.global_config import router as global_config_router
+from app.routes.mail_assistant import router as mail_assistant_router
 from app.routes.published_api import router as published_api_router
 from app.routes.user import router as user_router
 from app.user import User
@@ -66,6 +67,7 @@ if not is_published_api:
     app.include_router(user_router)
     app.include_router(bot_store_router)
     app.include_router(global_config_router)
+    app.include_router(mail_assistant_router)
 else:
     app.include_router(published_api_router)
 
@@ -133,11 +135,6 @@ def add_current_user_to_request(request: Request, call_next: ASGIApp):
 async def add_log_requests(request: Request, call_next: ASGIApp):
     logger.info(f"Request path: {request.url.path}")
     logger.info(f"Request method: {request.method}")
-    logger.info(f"Request headers: {request.headers}")
-
-    body = await request.body()
-    logger.info(f"Request body: {body.decode('utf-8')[:100]}...")
-
     response = await call_next(request)  # type: ignore
 
     return response

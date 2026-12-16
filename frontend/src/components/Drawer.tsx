@@ -18,6 +18,7 @@ import {
   PiCheck,
   PiCompass,
   PiListBullets,
+  PiEnvelopeSimple,
   PiNotePencil,
   PiPencilLine,
   PiPlugs,
@@ -322,6 +323,13 @@ const Drawer: React.FC<Props> = (props) => {
                   labelComponent={t('button.newChat')}
                 />
               )}
+              <DrawerItem
+                isActive={location.pathname === '/assistant'}
+                icon={<PiEnvelopeSimple />}
+                to="/assistant"
+                onClick={closeSmallDrawer}
+                labelComponent={getPageLabel('/assistant')}
+              />
               {drawerOptions.show.myBots && (
                 <DrawerItem
                   isActive={false}

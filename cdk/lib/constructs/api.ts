@@ -1,6 +1,7 @@
 import { Construct } from "constructs";
 import { CfnOutput, CfnResource, Duration } from "aws-cdk-lib";
-import { ITable } from "aws-cdk-lib/aws-dynamodb";
+import { AttributeType, BillingMode, ITable, Table, TableEncryption } from "aws-cdk-lib/aws-dynamodb";
+import { Secret } from "aws-cdk-lib/aws-secretsmanager";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import { HttpUserPoolAuthorizer } from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import {
@@ -263,6 +264,25 @@ export class Api extends Construct {
     props.usageAnalysis?.ddbBucket.grantRead(handlerRole);
     props.largeMessageBucket.grantReadWrite(handlerRole);
 
+    const mailSecretName = this.node.tryGetContext("mailAssistantSecretName");
+    let mailEnvironment: Record<string, string> = {};
+    if (typeof mailSecretName === "string" && mailSecretName.trim()) {
+      const mailSecret = Secret.fromSecretNameV2(this, "MailAssistantSecret", mailSecretName);
+      const mailTable = new Table(this, "MailAssistantTable", {
+        partitionKey: { name: "pk", type: AttributeType.STRING },
+        billingMode: BillingMode.PAY_PER_REQUEST,
+        encryption: TableEncryption.AWS_MANAGED,
+        timeToLiveAttribute: "expiresAt",
+        deletionProtection: true,
+      });
+      mailSecret.grantRead(handlerRole);
+      mailTable.grantReadWriteData(handlerRole);
+      mailEnvironment = {
+        MAIL_ASSISTANT_TABLE: mailTable.tableName,
+        MAIL_ASSISTANT_SECRET: mailSecret.secretName,
+      };
+    }
+
     const handler = new PythonFunction(this, "HandlerV2", {
       entry: path.join(__dirname, "../../../backend"),
       index: "app/main.py",
@@ -276,6 +296,7 @@ export class Api extends Construct {
       memorySize: 1024,
       timeout: Duration.minutes(15),
       environment: {
+        ...mailEnvironment,
         CONVERSATION_TABLE_NAME: database.conversationTable.tableName,
         BOT_TABLE_NAME: database.botTable.tableName,
         ENV_NAME: props.envName,
