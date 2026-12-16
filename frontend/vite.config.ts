@@ -45,7 +45,7 @@ export default defineConfig({
         description: 'BatteryPool team AI workspace',
         start_url: '/index.html',
         display: 'standalone',
-        theme_color: '#2563eb',
+        theme_color: '#087b78',
         icons: [
           {
             src: '/images/bedrock_icon_72.png',

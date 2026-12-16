@@ -101,50 +101,27 @@ const ChatMessageMarkdown: React.FC<Props> = ({
   messageId,
 }) => {
   const { t } = useTranslation();
-  const sourceIds = useMemo(
-    () => [
-      ...new Set(
-        Array.from(
-          children.matchAll(/\[\^(?<sourceId>[\w!?/+\-_~=;.,*&@#$%]+?)\]/g),
-          (match) => match.groups!.sourceId
-        )
-      ),
-    ],
-    [children]
-  );
-
-  const chatWaitingSymbol = useMemo(() => t('app.chatWaitingSymbol'), [t]);
-  const text = useMemo(() => {
-    const textRemovedIncompleteCitation = children.replace(
-      /\[\^[^\]]*?$/,
-      '[^'
-    );
-    let textReplacedSourceId = textRemovedIncompleteCitation.replace(
-      /\[\^(?<sourceId>[\w!?/+\-_~=;.,*&@#$%]+?)\]/g,
-      (_, sourceId) => {
-        const index = sourceIds.indexOf(sourceId);
-        if (index === -1) {
-          return '';
+  const { text, sourceIds } = useMemo(() => {
+    const ids: string[] = [];
+    // Protect fenced and inline code while numbering citations in prose.
+    const numbered = children.replace(
+      /(^[ \t]{0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]{0,3}\2[ \t]*(?=\n|$)|(?![\s\S]))|(`+)[^`\n]*\3)|\[\^([\w!?/+\-_=~;.,*&@#$%]+)\]/gm,
+      (original, code, _fence, _inline, id) => {
+        if (code) {
+          return original;
         }
-        return `[^${index + 1}]`;
+        if (!ids.includes(id)) {
+          ids.push(id);
+        }
+        return `[^${ids.indexOf(id) + 1}]`;
       }
     );
-
-    // Note: We no longer escape single $ here because remark-math is configured
-    // to only recognize $$ for display math (singleDollarTextMath: false)
-    // This prevents conflicts with code containing $ (like PHP variables, shell scripts, etc.)
-
-    if (isStreaming) {
-      textReplacedSourceId += chatWaitingSymbol;
-    }
-
-    // Default Footnote link is not shown, so set dummy
-    if (sourceIds.length > 0) {
-      textReplacedSourceId += `\n${sourceIds.map((_, index) => `[^${index + 1}]: dummy`).join('\n')}`;
-    }
-
-    return textReplacedSourceId;
-  }, [children, isStreaming, sourceIds, chatWaitingSymbol]);
+    const definitions = ids.map((_, i) => `[^${i + 1}]: dummy`).join('\n');
+    return {
+      text: definitions ? definitions + '\n\n' + numbered : numbered,
+      sourceIds: ids,
+    };
+  }, [children]);
 
   type RemarkPlugins = Exclude<
     MarkdownOptions['remarkPlugins'],
@@ -235,36 +212,41 @@ const ChatMessageMarkdown: React.FC<Props> = ({
   );
 
   type Components = Exclude<MarkdownOptions['components'], null | undefined>;
-  type CodeComponent = Exclude<
-    Components['code'],
-    keyof JSX.IntrinsicElements | undefined
-  >;
-  const Code = useCallback<CodeComponent>(
-    function ({ node: _node, className, children, ref: _ref, ...props }) {
-      const match = /language-(\w+)/.exec(className || '');
-      const codeText = onlyText(children).replace(/\n$/, '');
-
-      return match ? (
-        <CopyToClipboard codeText={codeText}>
-          {isStreaming || codeText.length > 20_000 ? (
-            <pre className="overflow-x-auto bg-[#1e1e1e] p-4 text-[#d4d4d4]">
-              <code>{codeText}</code>
-            </pre>
+  const Pre = useCallback<React.FC<React.ComponentProps<'pre'>>>(
+    function ({ children }) {
+      const code = React.Children.toArray(children)[0];
+      if (
+        !React.isValidElement<{ className?: string; children?: ReactNode }>(
+          code
+        ) ||
+        code.type !== 'code'
+      ) {
+        return <pre>{children}</pre>;
+      }
+      const language = code.props.className?.match(/language-(\S+)/)?.[1];
+      const source = onlyText(code.props.children).replace(/\n$/, '');
+      const plain = (
+        <pre>
+          <code>{source}</code>
+        </pre>
+      );
+      return (
+        <div className="workspace-code">
+          <div className="workspace-code-toolbar">
+            <span>{language || 'Plain text'}</span>
+            <div className="flex">
+              <ButtonDownload text={source} />
+              <ButtonCopy text={source} />
+            </div>
+          </div>
+          {isStreaming || !language || source.length > 20_000 ? (
+            plain
           ) : (
-            <React.Suspense
-              fallback={
-                <pre className="overflow-x-auto p-4">
-                  <code>{codeText}</code>
-                </pre>
-              }>
-              <CodeHighlight code={codeText} language={match[1]} />
+            <React.Suspense fallback={plain}>
+              <CodeHighlight code={source} language={language} />
             </React.Suspense>
           )}
-        </CopyToClipboard>
-      ) : (
-        <code {...props} className={className}>
-          {children}
-        </code>
+        </div>
       );
     },
     [isStreaming]
@@ -337,11 +319,11 @@ const ChatMessageMarkdown: React.FC<Props> = ({
 
   const components = useMemo(
     (): Components => ({
-      code: Code,
+      pre: Pre,
       sup: Sup,
       section: Section,
     }),
-    [Code, Sup, Section]
+    [Pre, Sup, Section]
   );
 
   return (
@@ -373,24 +355,6 @@ const ChatMessageMarkdown: React.FC<Props> = ({
           }
         />
       )}
-    </div>
-  );
-};
-
-const CopyToClipboard = ({
-  children,
-  codeText,
-}: {
-  children: React.ReactNode;
-  codeText: string;
-}) => {
-  return (
-    <div className="relative max-w-full overflow-hidden">
-      {children}
-      <div className="absolute top-2 right-2 flex gap-0">
-        <ButtonDownload text={codeText} />
-        <ButtonCopy text={codeText} />
-      </div>
     </div>
   );
 };

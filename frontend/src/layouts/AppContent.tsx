@@ -12,7 +12,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import useDrawer from '../hooks/useDrawer';
 import useConversation from '../hooks/useConversation';
 import useBot from '../hooks/useBot';
-import useChat from '../hooks/useChat';
+import { useChatNavigation } from '../hooks/useChat';
 import { usePageLabel, usePageTitlePathPattern } from '../routes';
 import useLoginUser from '../hooks/useLoginUser';
 import DialogConfirmDeleteChat from '../components/DialogConfirmDeleteChat';
@@ -39,7 +39,7 @@ const AppContent: React.FC<Props> = (props) => {
     clearConversations: clear,
   } = useConversation();
   const { pinnedBots, starredBots, recentlyUsedUnstarredBots } = useBot();
-  const { newChat, isGeneratedTitle } = useChat();
+  const { newChat, isGeneratedTitle } = useChatNavigation();
   const { isConversationOrNewChat, pathPattern } = usePageTitlePathPattern();
   const { isAdmin } = useLoginUser();
   const [theme] = useLocalStorage('theme', 'light');

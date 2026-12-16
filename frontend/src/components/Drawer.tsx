@@ -30,7 +30,7 @@ import LazyOutputText from './LazyOutputText';
 import { ConversationMeta } from '../@types/conversation';
 import { BotListItem } from '../@types/bot';
 import { Dialog } from '@headlessui/react';
-import useChat from '../hooks/useChat';
+import { useChatNavigation } from '../hooks/useChat';
 import { useTranslation } from 'react-i18next';
 import Menu from './Menu';
 import DrawerItem from './DrawerItem';
@@ -71,7 +71,7 @@ type ItemProps = BaseProps & {
 const Item: React.FC<ItemProps> = (props) => {
   const { pathname } = useLocation();
   const { conversationId: pathParam } = useParams();
-  const { conversationId } = useChat();
+  const { conversationId } = useChatNavigation();
   const [tempLabel, setTempLabel] = useState('');
   const [editing, setEditing] = useState(false);
 
@@ -223,7 +223,7 @@ const Drawer: React.FC<Props> = (props) => {
     useState<typeof conversations>();
   const [generateTitleIndex, setGenerateTitleIndex] = useState(-1);
 
-  const { newChat, conversationId } = useChat();
+  const { newChat, conversationId } = useChatNavigation();
   const { botId } = useParams();
   const { getGlobalConfig } = useGlobalConfig();
   const { data: globalConfig } = getGlobalConfig();

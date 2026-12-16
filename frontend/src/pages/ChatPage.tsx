@@ -11,7 +11,7 @@ import useChat from '../hooks/useChat';
 import { AttachmentType } from '../hooks/useChat';
 import ChatMessage from '../components/ChatMessage';
 import useScroll from '../hooks/useScroll';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   PiArrowsCounterClockwise,
   PiArrowDown,
@@ -58,6 +58,8 @@ import MenuBot from '../components/MenuBot.tsx';
 import ChatWelcome from '../components/ChatWelcome';
 import ConversationExportDialog from '../components/ConversationExportDialog';
 import UsageDialog from '../components/UsageDialog';
+
+const EMPTY_DOCUMENTS: RelatedDocument[] = [];
 
 // ChatMessageWithRelatedDocuments component moved outside to prevent re-creation on every render
 type ChatMessageWithRelatedDocumentsProps = {
@@ -181,8 +183,23 @@ const defaultActiveModels: ActiveModels = (() => {
 const ChatPage: React.FC = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
+  const { conversationId: paramConversationId, botId: paramBotId } =
+    useParams();
+  const activePage = useRef<string>();
+  useLayoutEffect(() => {
+    activePage.current = location.key;
+    return () => {
+      activePage.current = undefined;
+    };
+  }, [location.key]);
+  const openCreatedConversation = (id: string) => {
+    if (activePage.current === location.key) {
+      navigate(`/${id}`, { replace: true, state: { botId: paramBotId } });
+    }
+  };
   const { open: openSnackbar } = useSnackbar();
-  const { errorDetail } = usePostMessageStreaming();
+  const { errorDetail, phase } = usePostMessageStreaming();
   const { isAdmin } = useLoginUser();
   const {
     disabledImageUpload,
@@ -198,6 +215,10 @@ const ChatPage: React.FC = () => {
     streamingState,
     conversationError,
     postingMessage,
+    generatingHere,
+    interruptedReply,
+    historyPending,
+    refreshHistory,
     stopGeneration,
     canStop,
     stoppingMessage,
@@ -219,7 +240,7 @@ const ChatPage: React.FC = () => {
     reasoningEnabled,
     setReasoningEnabled,
     supportReasoning,
-  } = useChat();
+  } = useChat(openCreatedConversation);
 
   // Error Handling
   useEffect(() => {
@@ -238,9 +259,6 @@ const ChatPage: React.FC = () => {
 
   const { getBotId } = useConversation();
 
-  const { conversationId: paramConversationId, botId: paramBotId } =
-    useParams();
-
   const {
     scrollToBottom,
     scrollToTop,
@@ -251,8 +269,8 @@ const ChatPage: React.FC = () => {
   } = useScroll(paramConversationId ?? paramBotId ?? 'new');
 
   const botId = useMemo(() => {
-    return paramBotId ?? getBotId(conversationId);
-  }, [conversationId, getBotId, paramBotId]);
+    return paramBotId ?? location.state?.botId ?? getBotId(conversationId);
+  }, [conversationId, getBotId, location.state, paramBotId]);
 
   const {
     data: bot,
@@ -316,7 +334,7 @@ const ChatPage: React.FC = () => {
   useEffect(() => {
     setConversationId(paramConversationId ?? '');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paramConversationId]);
+  }, [paramConversationId, paramBotId]);
 
   const inputBotParams = useMemo(() => {
     return botId
@@ -680,7 +698,7 @@ const ChatPage: React.FC = () => {
                       }`}>
                       <ChatMessageWithRelatedDocuments
                         chatContent={message}
-                        isStreaming={postingMessage && idx + 1 === array.length}
+                        isStreaming={generatingHere && idx + 1 === array.length}
                         streamingReasoning={streamingState.context.reasoning}
                         streamingTools={streamingState.context.tools}
                         streamingRelatedDocuments={
@@ -689,7 +707,7 @@ const ChatPage: React.FC = () => {
                         streamingStateValue={streamingState.value as string}
                         botHasAgent={bot?.hasAgent ?? false}
                         botHasKnowledge={bot?.hasKnowledge ?? false}
-                        relatedDocuments={relatedDocuments ?? []}
+                        relatedDocuments={relatedDocuments ?? EMPTY_DOCUMENTS}
                         onChangeMessageId={onChangeCurrentMessageId}
                         onSubmit={onSubmitEditedContent}
                         onExportTurn={() => {
@@ -716,7 +734,17 @@ const ChatPage: React.FC = () => {
               )}
               {hasError && (
                 <div className="mt-2 mb-12 flex flex-col items-center">
-                  <div className="flex items-center font-bold text-red">
+                  {interruptedReply && (
+                    <details open className="workspace-partial">
+                      <summary>
+                        Partial response · connection interrupted
+                      </summary>
+                      <p>{interruptedReply}</p>
+                    </details>
+                  )}
+                  <div
+                    role="alert"
+                    className="flex items-center font-bold text-red">
                     <PiWarningCircleFill className="mr-1 text-2xl" />
                     {errorDetail ?? t('error.answerResponse')}
                   </div>
@@ -793,15 +821,45 @@ const ChatPage: React.FC = () => {
                 : 'No models are currently available for your employee account. Contact your workspace administrator.'}
           </p>
         )}
+        {(postingMessage || historyPending) && (
+          <div className="workspace-activity" role="status">
+            <span className="activity-dot" aria-hidden="true" />
+            {loadingConversation
+              ? 'Fetching conversation'
+              : historyPending
+                ? 'Waiting for saved history'
+                : !generatingHere
+                  ? 'Finishing another conversation'
+                  : stoppingMessage
+                    ? 'Stopping response'
+                    : phase || 'Updating conversation'}
+            {historyPending && (
+              <button
+                type="button"
+                className="ml-2 underline"
+                onClick={() => void refreshHistory().catch(() => undefined)}>
+                Refresh history
+              </button>
+            )}
+          </div>
+        )}
         <InputChatContent
           className="w-full max-w-4xl"
           suggestedPrompt={suggestedPrompt}
           dndMode={dndMode}
           disabledSend={
-            postingMessage || hasError || isLastAssistantMessageEmpty
+            (Boolean(paramConversationId) && messages.length === 0) ||
+            historyPending ||
+            postingMessage ||
+            hasError ||
+            isLastAssistantMessageEmpty
           }
-          disabledRegenerate={postingMessage || hasError || disabledInput}
-          disabledContinue={postingMessage || hasError || disabledInput}
+          disabledRegenerate={
+            historyPending || postingMessage || hasError || disabledInput
+          }
+          disabledContinue={
+            historyPending || postingMessage || hasError || disabledInput
+          }
           disabled={disabledInput}
           placeholder={
             availableModels.length === 0

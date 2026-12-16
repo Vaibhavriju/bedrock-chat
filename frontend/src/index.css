@@ -45,30 +45,30 @@
     }
   }
 
-  --color-aws-squid-ink-light: #172b4d;
+  --color-aws-squid-ink-light: #1b2835;
   --color-aws-squid-ink-dark: #171717;
 
-  --color-aws-sea-blue-light: #2563eb;
-  --color-aws-sea-blue-dark: #60a5fa;
+  --color-aws-sea-blue-light: #087b78;
+  --color-aws-sea-blue-dark: #67d7c9;
 
-  --color-aws-sea-blue-hover-light: #1d4ed8;
-  --color-aws-sea-blue-hover-dark: #93c5fd;
+  --color-aws-sea-blue-hover-light: #066461;
+  --color-aws-sea-blue-hover-dark: #91e5d9;
 
-  --color-aws-aqua: #2563eb;
+  --color-aws-aqua: #087b78;
   --color-aws-lab: #38ef7d;
   --color-aws-mist: #9ffcea;
 
-  --color-aws-font-color-light: #172b4d;
+  --color-aws-font-color-light: #1b2835;
   --color-aws-font-color-dark: #e2e8f0;
   --color-aws-font-color-gray: #909193;
-  --color-aws-font-color-blue: #276cc6;
+  --color-aws-font-color-blue: #086f70;
 
   --color-aws-font-color-white-light: #ffffff;
   --color-aws-font-color-white-dark: #ececec;
 
   --color-aws-ui-color-dark: #151e30;
 
-  --color-aws-paper-light: #f7f9fc;
+  --color-aws-paper-light: #e9eefb;
   --color-aws-paper-dark: #101725;
 
   --color-red: #dc2626;
@@ -105,22 +105,6 @@
   ) !important;
 }
 
-/* Forcing line breaks in code blocks */
-.prose pre {
-  white-space: pre-wrap !important;
-  word-break: break-word !important;
-  overflow-wrap: break-word !important;
-  max-width: 100% !important;
-}
-
-/* Additional styling for code blocks */
-.code-block-wrap {
-  white-space: pre-wrap !important;
-  word-break: break-word !important;
-  overflow-wrap: break-word !important;
-  max-width: 100% !important;
-}
-
 :root {
   font-family:
     Inter,
@@ -136,7 +120,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 :where(button, a, input, textarea, select):focus-visible {
-  outline: 2px solid #2563eb;
+  outline: 2px solid #087b78;
   outline-offset: 3px;
 }
 .workspace-chat-header {
@@ -154,8 +138,8 @@ body {
     box-shadow 150ms;
 }
 .workspace-composer:focus-within {
-  border-color: #93b4f5;
-  box-shadow: 0 0 0 3px rgb(37 99 235 / 7%);
+  border-color: #68b9b4;
+  box-shadow: 0 0 0 3px rgb(20 139 131 / 7%);
 }
 .workspace-composer textarea {
   max-height: min(30dvh, 14rem);
@@ -245,3 +229,85 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+.workspace-chat-header {
+  background: #fcfdfd;
+}
+.workspace-chat-header .truncate {
+  border-inline-start: 3px solid var(--color-aws-aqua);
+  padding-inline-start: .65rem;
+}
+.workspace-model-label {
+  color: #086663;
+  background-color: #def2ef;
+}
+.dark .workspace-model-label {
+  background: #143834;
+  color: #a3e3d9;
+}
+.workspace-assistant-turn {
+  width: min(calc(100% - 1.5rem), 56rem);
+  margin: .25rem auto .75rem;
+  background: white;
+  border: 1px solid #d9e4ea;
+  border-radius: 1rem;
+}
+.dark .workspace-assistant-turn {
+  background: var(--color-aws-ui-color-dark);
+  border-color: #314351;
+}
+.workspace-message .prose { line-height: 1.7; }
+.workspace-message .prose pre { max-width: 100%; overflow: auto; }
+.workspace-code {
+  margin-block: 1rem;
+  overflow: hidden;
+  border: 1px solid #324854;
+  border-radius: .75rem;
+  background: #182531;
+  color: #edf4f6;
+}
+.workspace-code-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: .2rem .5rem .2rem 1rem;
+  background: #233540;
+  color: #deeeec;
+  font: 500 .8rem/1.5 ui-monospace, monospace;
+}
+.workspace-code :is(pre, div[style]) { margin: 0 !important; border-radius: 0 !important; }
+.workspace-code code::before, .workspace-code code::after { content: none; }
+.workspace-code pre { white-space: pre; background: #182531; color: #edf4f6; }
+.workspace-activity {
+  display: flex;
+  gap: .55rem;
+  align-items: center;
+  width: min(100%, 56rem);
+  padding: .25rem .8rem .5rem;
+  font-size: .82rem;
+  font-weight: 550;
+  color: #215e60;
+}
+.dark .workspace-activity { color: #9cdfd5; }
+.activity-dot {
+  width: .5rem;
+  height: .5rem;
+  border-radius: 50%;
+  background: #178f84;
+  animation: pulse 1.6s ease-in-out infinite;
+}
+@media (max-width: 639px) {
+  .workspace-assistant-turn { width: calc(100% - .75rem); }
+  .workspace-message { padding: .8rem; }
+}
+
+.workspace-partial {
+  width: min(calc(100% - 1.5rem), 55rem);
+  padding: 1rem;
+  margin-bottom: 1rem;
+  border: 1px solid #bc9060;
+  border-radius: .75rem;
+}
+.workspace-partial summary { font-weight: 600; cursor: pointer; }
+.workspace-partial p { margin-top: .75rem; white-space: pre-wrap; overflow-wrap: anywhere; }

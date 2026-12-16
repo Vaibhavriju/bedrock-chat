@@ -14,7 +14,7 @@ import useConversationSearch from '../hooks/useConversationSearch';
 import { ConversationMeta } from '../@types/conversation';
 import ButtonIcon from '../components/ButtonIcon';
 import InputText from '../components/InputText';
-import useChat from '../hooks/useChat';
+import { useChatNavigation } from '../hooks/useChat';
 import DialogConfirmDeleteChat from '../components/DialogConfirmDeleteChat';
 import Button from '../components/Button';
 import ListPageLayout from '../layouts/ListPageLayout';
@@ -33,7 +33,7 @@ const ConversationHistoryPage: React.FC = () => {
   const [inputValue, setInputValue] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const { setConversationId, newChat } = useChat();
+  const { setConversationId, newChat } = useChatNavigation();
   const {
     conversations,
     deleteConversation,

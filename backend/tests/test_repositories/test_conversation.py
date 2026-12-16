@@ -49,6 +49,17 @@ class TestConversationRepository(unittest.TestCase):
         self.feedback_updated = False
         self.conversation_deleted = False
 
+    def mock_primary_key_read(self, fixture_query):
+        def read_item(Key, **kwargs):
+            if "ProjectionExpression" not in kwargs:
+                self.assertTrue(kwargs["ConsistentRead"])
+            for item in fixture_query(IndexName="SKIndex")["Items"]:
+                if all(item[k] == value for k, value in Key.items()):
+                    return {"Item": item}
+            return {}
+
+        self.mock_table.get_item.side_effect = read_item
+
     def tearDown(self):
         self.patcher1.stop()
         self.patcher2.stop()
@@ -177,6 +188,7 @@ class TestConversationRepository(unittest.TestCase):
             }
 
         self.mock_table.query.side_effect = mock_query_side_effect
+        self.mock_primary_key_read(mock_query_side_effect)
 
         # Test storing conversation
         response = store_conversation("user", conversation)
@@ -267,8 +279,8 @@ class TestConversationRepository(unittest.TestCase):
         self.assertEqual(feedback.comment, "The response is pretty good.")  # type: ignore
 
         # Test deleting conversation by id
-        self.conversation_deleted = True
         delete_conversation_by_id(user_id="user", conversation_id="1")
+        self.conversation_deleted = True
         with self.assertRaises(RecordNotFoundError):
             find_conversation_by_id("user", "1")
 
@@ -364,6 +376,7 @@ class TestConversationRepository(unittest.TestCase):
             return {"Items": []}
 
         self.mock_table.query.side_effect = mock_query_side_effect
+        self.mock_primary_key_read(mock_query_side_effect)
 
         message_map_json = json.dumps(
             {
@@ -415,8 +428,8 @@ class TestConversationRepository(unittest.TestCase):
             self.assertEqual(message.create_time, 1627984879.9)
 
         # Test deleting large conversation
-        self.conversation_deleted = True
         delete_conversation_by_id(user_id="user", conversation_id="2")
+        self.conversation_deleted = True
         with self.assertRaises(RecordNotFoundError):
             find_conversation_by_id("user", "2")
 

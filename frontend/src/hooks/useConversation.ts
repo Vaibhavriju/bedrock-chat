@@ -12,9 +12,7 @@ const useConversation = () => {
     conversations,
     isLoadingConversations,
     mutateConversations: mutate,
-    syncConversations: () => {
-      return mutate(conversations);
-    },
+    syncConversations: conversationApi.refreshConversations,
     getTitle: (conversationId: string) => {
       return (
         conversations?.find((c) => c.id === conversationId)?.title ?? 'New Chat'

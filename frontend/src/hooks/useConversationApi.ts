@@ -24,11 +24,13 @@ const useConversationApi = () => {
         keepPreviousData: true,
       });
     },
+    refreshConversations: () => mutate('conversations'),
+    refreshConversation: (id: string) => mutate(`conversation/${id}`),
     getConversation: (conversationId?: string) => {
       return http.get<Conversation>(
         !conversationId ? null : `conversation/${conversationId}`,
         {
-          keepPreviousData: true,
+          keepPreviousData: false,
         }
       );
     },
@@ -40,7 +42,7 @@ const useConversationApi = () => {
     getRelatedDocuments: (conversationId?: string) => {
       return http.get<RelatedDocument[]>(
         !conversationId ? null : `conversation/${conversationId}/related-documents`, {
-        keepPreviousData: true,
+        keepPreviousData: false,
       });
     },
     getRelatedDocument: async (conversationId: string, sourceId: string) => {

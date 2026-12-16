@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import useConversationApi from './useConversationApi';
 import { produce } from 'immer';
 import {
@@ -64,6 +64,9 @@ const getTextContentBody = (content: Content[]): string => {
 const useChatState = create<{
   conversationId: string;
   viewVersion: number;
+  appliedHistory?: Conversation;
+  postingView?: number;
+  interruptedReply?: string;
   setConversationId: (s: string) => void;
   postingMessage: boolean;
   setPostingMessage: (b: boolean) => void;
@@ -101,12 +104,20 @@ const useChatState = create<{
       set((state) =>
         state.conversationId === s
           ? {}
-          : { conversationId: s, viewVersion: state.viewVersion + 1 }
+          : {
+              conversationId: s,
+              currentMessageId: '',
+              appliedHistory: undefined,
+              interruptedReply: undefined,
+              viewVersion: state.viewVersion + 1,
+            }
       );
     },
     postingMessage: false,
     setPostingMessage: (b) => {
-      set(() => ({
+      set((state) => ({
+        ...(b ? { interruptedReply: undefined } : {}),
+        postingView: b ? state.viewVersion : undefined,
         postingMessage: b,
       }));
     },
@@ -134,7 +145,7 @@ const useChatState = create<{
       set(() => ({
         chats: produce(get().chats, (draft) => {
           // 追加対象が子ノードの場合は親ノードに参照情報を追加
-          if (draft[id] && parentMessageId && parentMessageId !== 'system') {
+          if (parentMessageId && draft[id]?.[parentMessageId]) {
             draft[id][parentMessageId] = {
               ...draft[id][parentMessageId],
               children: [
@@ -228,8 +239,8 @@ const useChatState = create<{
       return (
         !!get().conversationId &&
         currentConversation.id === get().conversationId &&
-        !get().postingMessage &&
-        get().currentMessageId !== currentConversation.lastMessageId
+        get().postingView !== get().viewVersion &&
+        get().appliedHistory !== currentConversation
       );
     },
     getShouldContinue: () => {
@@ -246,7 +257,28 @@ const useChatState = create<{
   };
 });
 
-const useChat = () => {
+function newChat() {
+  usePostMessageStreaming.getState().stop();
+  useChatState.setState((state) => ({
+    conversationId: '',
+    viewVersion: state.viewVersion + 1,
+    currentMessageId: '',
+    interruptedReply: undefined,
+    appliedHistory: undefined,
+    shouldCotinue: false,
+    chats: { ...state.chats, '': {} },
+  }));
+}
+
+// Sidebar entries subscribe only to navigation changes, even on long streams.
+export function useChatNavigation() {
+  const conversationId = useChatState((state) => state.conversationId);
+  const isGeneratedTitle = useChatState((state) => state.isGeneratedTitle);
+  const setConversationId = useChatState((state) => state.setConversationId);
+  return { conversationId, isGeneratedTitle, setConversationId, newChat };
+}
+
+const useChat = (onConversationCreated?: (id: string) => void) => {
   const [streamingState, streamingSend, streamingActor] = useMachine(
     streamingStateMachine
   );
@@ -263,6 +295,9 @@ const useChat = () => {
     copyMessages,
     removeMessage,
     getMessages,
+    interruptedReply,
+    viewVersion,
+    postingView,
     currentMessageId,
     setCurrentMessageId,
     isGeneratedTitle,
@@ -304,16 +339,6 @@ const useChat = () => {
     return getMessages(conversationId, currentMessageId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversationId, chats, currentMessageId]);
-
-  const newChat = useCallback(() => {
-    stopGeneration();
-    useChatState.setState((state) => ({
-      viewVersion: state.viewVersion + 1,
-      currentMessageId: '',
-    }));
-    setConversationId('');
-    setMessages('', {});
-  }, [setConversationId, setMessages, stopGeneration]);
 
   const markStopped = (id: string, messageId: string) => {
     useChatState.setState((state) => ({
@@ -358,16 +383,26 @@ const useChat = () => {
   // when updated messages
   useEffect(() => {
     if (data && shouldUpdateMessages(data)) {
+      const state = useChatState.getState();
+      const keepSelection =
+        state.appliedHistory?.lastMessageId === data.lastMessageId &&
+        data.messageMap[state.currentMessageId];
+      useChatState.setState({ appliedHistory: data });
       setMessages(conversationId, data.messageMap);
-      setCurrentMessageId(data.lastMessageId);
+      if (!keepSelection) {
+        setCurrentMessageId(data.lastMessageId);
+      }
       setModelId(getPostedModel());
       reloadRelatedDocuments();
     }
-    if (data && data.shouldContinue !== getShouldContinue()) {
+    if (
+      data?.id === conversationId &&
+      data.shouldContinue !== getShouldContinue()
+    ) {
       setShouldContinue(data.shouldContinue);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversationId, data]);
+  }, [conversationId, data, postingMessage]);
 
   useEffect(() => {
     setIsGeneratedTitle(false);
@@ -429,6 +464,7 @@ const useChat = () => {
     base64EncodedImages?: string[];
     attachments?: AttachmentType[];
     bot?: BotInputType;
+    retryParentId?: string;
   }) => {
     if (useChatState.getState().postingMessage) {
       return;
@@ -443,12 +479,25 @@ const useChat = () => {
     // エラーリトライ時に同期が間に合わないため、Stateを直接参照
     const tmpMessages = convertMessageMapToArray(
       useChatState.getState().chats[conversationId] ?? {},
-      currentMessageId
+      params.retryParentId ?? currentMessageId
     );
 
     const parentMessageId = isNewChat
       ? 'system'
-      : tmpMessages[tmpMessages.length - 1].id;
+      : (params.retryParentId ??
+        tmpMessages[tmpMessages.length - 1]?.id ??
+        'system');
+
+    if (
+      !isNewChat &&
+      (!tmpMessages.length ||
+        [NEW_MESSAGE_ID.ASSISTANT, NEW_MESSAGE_ID.USER].includes(
+          parentMessageId
+        ))
+    ) {
+      void mutate().catch(() => undefined);
+      return;
+    }
 
     const modelToPost = isNewChat ? modelId : getPostedModel();
     const imageContents: MessageContent['content'] = (
@@ -505,6 +554,8 @@ const useChat = () => {
     const createNewConversation = async (cancelled: boolean) => {
       if (stillDisplaying()) {
         copyMessages('', newConversationId);
+        setConversationId(newConversationId);
+        onConversationCreated?.(newConversationId);
       }
       try {
         if (cancelled) {
@@ -521,16 +572,14 @@ const useChat = () => {
       } catch {
         /* A title failure must not lose an already saved conversation. */
       }
-      if (stillDisplaying()) {
-        setConversationId(newConversationId);
-      }
-      await syncConversations();
+      await syncConversations().catch(() => undefined);
     };
 
     setPostingMessage(true);
 
     // Update State for immediate reflection on screen
     pushNewMessage(parentMessageId, messageContent);
+    setCurrentMessageId(NEW_MESSAGE_ID.ASSISTANT);
 
     // post message
     const postPromise = new Promise<StreamResult>((resolve, reject) => {
@@ -574,19 +623,41 @@ const useChat = () => {
     postPromise
       .then(async (result) => {
         if (result.cancelled && stillDisplaying()) {
-          markStopped(conversationId, NEW_MESSAGE_ID.ASSISTANT);
+          if (conversationId && !result.persisted) {
+            removeMessage(conversationId, NEW_MESSAGE_ID.ASSISTANT);
+            setCurrentMessageId(NEW_MESSAGE_ID.USER);
+            usePostMessageStreaming.setState({
+              errorDetail: 'Stopped before the message was sent.',
+            });
+          } else {
+            markStopped(conversationId, NEW_MESSAGE_ID.ASSISTANT);
+          }
         }
         if (result.persisted) {
           if (isNewChat) {
-            await createNewConversation(result.cancelled);
+            // Title generation can continue after the saved chat is ready.
+            void createNewConversation(result.cancelled).catch(console.error);
           } else {
-            await mutate();
+            await conversationApi
+              .refreshConversation(conversationId)
+              .catch(() => undefined);
           }
         }
       })
       .catch((e) => {
         console.error(e);
-        removeMessage(conversationId, NEW_MESSAGE_ID.ASSISTANT);
+        if (stillDisplaying()) {
+          const partial =
+            useChatState.getState().chats[conversationId]?.[
+              NEW_MESSAGE_ID.ASSISTANT
+            ];
+          useChatState.setState({
+            interruptedReply: partial && getTextContentBody(partial.content),
+          });
+        }
+        if (conversationId || stillDisplaying()) {
+          removeMessage(conversationId, NEW_MESSAGE_ID.ASSISTANT);
+        }
       })
       .finally(() => {
         setPostingMessage(false);
@@ -652,7 +723,9 @@ const useChat = () => {
           markStopped(conversationId, currentMessage.id);
         }
         if (result.persisted) {
-          await mutate();
+          await conversationApi
+            .refreshConversation(conversationId)
+            .catch(() => undefined);
         }
       })
       .catch((e) => {
@@ -782,16 +855,39 @@ const useChat = () => {
     })
       .then(async (result) => {
         if (result.cancelled && stillDisplaying()) {
-          markStopped(conversationId, NEW_MESSAGE_ID.ASSISTANT);
+          if (result.persisted) {
+            markStopped(conversationId, NEW_MESSAGE_ID.ASSISTANT);
+          } else {
+            removeMessage(
+              conversationId,
+              isRetryError ? NEW_MESSAGE_ID.ASSISTANT : NEW_MESSAGE_ID.USER
+            );
+            setCurrentMessageId(currentMessageId);
+          }
         }
         if (result.persisted) {
-          await mutate();
+          await conversationApi
+            .refreshConversation(conversationId)
+            .catch(() => undefined);
         }
       })
       .catch((e) => {
         console.error(e);
-        setCurrentMessageId(NEW_MESSAGE_ID.USER);
-        removeMessage(conversationId, NEW_MESSAGE_ID.ASSISTANT);
+        if (stillDisplaying()) {
+          setCurrentMessageId(NEW_MESSAGE_ID.USER);
+        }
+        if (stillDisplaying()) {
+          const partial =
+            useChatState.getState().chats[conversationId]?.[
+              NEW_MESSAGE_ID.ASSISTANT
+            ];
+          useChatState.setState({
+            interruptedReply: partial && getTextContentBody(partial.content),
+          });
+        }
+        if (conversationId || stillDisplaying()) {
+          removeMessage(conversationId, NEW_MESSAGE_ID.ASSISTANT);
+        }
       })
       .finally(() => {
         subscription.unsubscribe();
@@ -815,6 +911,14 @@ const useChat = () => {
     loadingConversation,
     conversationError,
     postingMessage: postingMessage || loadingConversation,
+    interruptedReply,
+    generatingHere: postingMessage && postingView === viewVersion,
+    historyPending: Boolean(
+      conversationId &&
+      !postingMessage &&
+      messages[messages.length - 1]?.id === NEW_MESSAGE_ID.ASSISTANT
+    ),
+    refreshHistory: mutate,
     isGeneratedTitle,
     setIsGeneratedTitle,
     newChat,
@@ -847,6 +951,7 @@ const useChat = () => {
         const latestMessageBody = getTextContentBody(latestMessage.content);
         postChat({
           content: params.content ?? latestMessageBody,
+          retryParentId: latestMessage.parent ?? undefined,
           ...replayFiles(latestMessage),
           enableReasoning: params.enableReasoning,
           bot: params.bot
