@@ -2,7 +2,7 @@ import {
   PiCode,
   PiFileText,
   PiLightbulb,
-  PiSparkle,
+  PiLightning,
   PiTrendUp,
 } from 'react-icons/pi';
 
@@ -22,11 +22,11 @@ const starters = [
       'Help me review code. Once I share the files, check correctness, edge cases, security and performance. Explain the most important issues first.',
   },
   {
-    title: 'Explore an idea',
-    detail: 'Turn a rough thought into a practical plan.',
+    title: 'Investigate a swap',
+    detail: 'Build a timeline from station events.',
     icon: PiLightbulb,
     prompt:
-      'Help me turn an idea into a practical plan. Start by asking what outcome I want, who it is for, and what constraints we need to work within.',
+      'Help me investigate a swap. Ask for the transaction, station logs and timestamps, then separate observations from possible causes.',
   },
   {
     title: 'Make sense of data',
@@ -49,18 +49,16 @@ export default function ChatWelcome({
   return (
     <div className="workspace-welcome w-full max-w-2xl text-center">
       <div className="mx-auto mb-5 flex size-12 items-center justify-center rounded-2xl bg-aws-sea-blue-light/10 text-2xl text-aws-sea-blue-light dark:text-aws-sea-blue-dark">
-        <PiSparkle aria-hidden="true" />
+        <PiLightning aria-hidden="true" />
       </div>
-      <p className="mb-3 text-sm font-medium text-aws-sea-blue-light dark:text-aws-sea-blue-dark">
-        BATTERYPOOL WORKSPACE
-      </p>
       <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
         {title || 'What are we working on?'}
       </h1>
-      <p className="mx-auto mt-4 max-w-lg text-base leading-relaxed opacity-65">
-        {description ||
-          'A place to think, build and get work done. Ask a question or bring your documents and code.'}
-      </p>
+      {description && (
+        <p className="mx-auto mt-4 max-w-lg text-base leading-relaxed opacity-65">
+          {description}
+        </p>
+      )}
       {!title && (
         <div className="mt-8 grid grid-cols-1 gap-3 text-left sm:grid-cols-2">
           {starters.map(

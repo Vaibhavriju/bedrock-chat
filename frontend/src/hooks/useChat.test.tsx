@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
+import type { Conversation, MessageMap } from '../@types/conversation';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
+  history: undefined as Conversation | undefined,
   mutate: vi.fn(async () => undefined),
   title: vi.fn(async () => undefined),
   generatedTitle: vi.fn(async () => undefined),
   sync: vi.fn(async () => undefined),
+  openCreated: vi.fn(),
   models: [{ modelId: 'claude-v4.6-sonnet', supportReasoning: false }],
 }));
 vi.mock('aws-amplify/auth', () => ({
@@ -16,8 +19,9 @@ vi.mock('aws-amplify/auth', () => ({
 }));
 vi.mock('./useConversationApi', () => ({
   default: () => ({
+    refreshConversation: mocks.mutate,
     getConversation: () => ({
-      data: undefined,
+      data: mocks.history,
       mutate: mocks.mutate,
       isLoading: false,
       error: undefined,
@@ -65,7 +69,7 @@ class Socket {
   }
 }
 function Probe() {
-  current = useChat();
+  current = useChat(mocks.openCreated);
   return (
     <div>
       {current.messages
@@ -93,9 +97,11 @@ beforeEach(async () => {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
+  mocks.history = undefined;
   mocks.title.mockClear();
   mocks.generatedTitle.mockClear();
   mocks.sync.mockClear();
+  mocks.openCreated.mockClear();
   await act(async () => {
     root.render(<Probe />);
   });
@@ -136,6 +142,7 @@ it('keeps a stopped partial answer and uses a simple title without another model
   });
   expect(current.messages[current.messages.length - 1]?.stopped).toBe(true);
   expect(host.textContent).toContain('Visible partial answer');
+  expect(mocks.openCreated).toHaveBeenCalledWith(current.conversationId);
   expect(mocks.generatedTitle).not.toHaveBeenCalled();
   expect(mocks.title).toHaveBeenCalledWith(
     expect.any(String),
@@ -198,4 +205,112 @@ it('does not put a cancelled old answer into a newly opened conversation', async
   expect(current.conversationId).toBe('');
   expect(current.messages).toEqual([]);
   expect(host.textContent).not.toContain('Old request must stay out');
+  expect(mocks.openCreated).not.toHaveBeenCalled();
+});
+
+const model = 'claude-v4.6-sonnet';
+function history(id: string, turns: number): Conversation {
+  const messageMap: MessageMap = {};
+  for (let index = 0; index < turns * 2; index++) {
+    messageMap[String(index)] = {
+      role: index % 2 ? 'assistant' : 'user',
+      model,
+      parent: index ? String(index - 1) : null,
+      children: index + 1 < turns * 2 ? [String(index + 1)] : [],
+      content: [{ contentType: 'text', body: id + '-message-' + index }],
+      feedback: null,
+      usedChunks: null,
+      thinkingLog: null,
+    };
+  }
+  return {
+    id,
+    title: id,
+    model,
+    createTime: 0,
+    lastMessageId: String(turns * 2 - 1),
+    messageMap,
+    shouldContinue: false,
+  };
+}
+
+it('reconciles 40 consecutive streamed replies with history arriving before the busy flag clears', async () => {
+  const id = 'stress';
+  mocks.history = history(id, 1);
+  await act(async () => current.setConversationId(id));
+  for (let turn = 2; turn <= 41; turn++) {
+    await act(async () =>
+      current.postChat({ content: 'Next', enableReasoning: false })
+    );
+    await handshake();
+    await act(async () => {
+      for (let token = 0; token < 50; token++) {
+        Socket.latest.message({ status: 'STREAMING', completion: 'x' });
+      }
+      mocks.history = history(id, turn);
+      root.render(<Probe />);
+    });
+    expect(current.postingMessage).toBe(true);
+    await act(async () =>
+      Socket.latest.message({
+        status: 'STREAMING_END',
+        stop_reason: 'end_turn',
+      })
+    );
+    expect(current.messages.map((m) => m.id)).toEqual(
+      Object.keys(mocks.history.messageMap)
+    );
+    expect(current.historyPending).toBe(false);
+  }
+});
+
+it('loads another chat during a slow reply and ignores late frames after navigation', async () => {
+  mocks.history = history('origin', 2);
+  await act(async () => current.setConversationId('origin'));
+  await act(async () =>
+    current.postChat({ content: 'wait', enableReasoning: false })
+  );
+  await handshake();
+  for (let n = 0; n < 30; n++) {
+    const id = 'other-' + n;
+    mocks.history = history(id, 2);
+    await act(async () => current.setConversationId(id));
+    await act(async () =>
+      Socket.latest.message({ status: 'STREAMING', completion: 'late' })
+    );
+    expect(host.textContent).toContain(id + '-message-3');
+    expect(host.textContent).not.toContain('late');
+    expect(current.generatingHere).toBe(false);
+  }
+});
+
+it('keeps readable partial output and a retryable prompt after a disconnect', async () => {
+  await act(async () =>
+    current.postChat({ content: 'question', enableReasoning: false })
+  );
+  await handshake();
+  await act(async () =>
+    Socket.latest.message({ status: 'STREAMING', completion: 'partial' })
+  );
+  await act(async () => Socket.latest.onclose?.());
+  expect(current.interruptedReply).toBe('partial');
+  expect(current.hasError).toBe(true);
+  expect(host.textContent).toContain('question');
+});
+
+it('can resend a follow-up stopped before the server received it', async () => {
+  mocks.history = history('follow-up', 2);
+  await act(async () => current.setConversationId('follow-up'));
+  await act(async () => {
+    current.postChat({ content: 'Unsent', enableReasoning: false });
+    current.stopGeneration();
+  });
+  expect(current.hasError).toBe(true);
+  expect(current.historyPending).toBe(false);
+  await act(async () => current.retryPostChat({ enableReasoning: false }));
+  await handshake();
+  const payload = Socket.latest.send.mock.calls
+    .map(([frame]) => JSON.parse(frame).part ?? '')
+    .join('');
+  expect(JSON.parse(payload).message.parentMessageId).toBe('3');
 });

@@ -8,7 +8,7 @@ import { BotListItem, BotMeta } from '../@types/bot';
 import DialogConfirmDeleteBot from '../components/DialogConfirmDeleteBot';
 import DialogShareBot from '../components/DialogShareBot';
 import ButtonIcon from '../components/ButtonIcon';
-import useChat from '../hooks/useChat';
+import { useChatNavigation } from '../hooks/useChat';
 import StatusSyncBot from '../components/StatusSyncBot';
 import useLoginUser from '../hooks/useLoginUser';
 import ListItemBot from '../components/ListItemBot';
@@ -33,7 +33,7 @@ const BotExplorePage: React.FC = () => {
   >();
   const { pinBot, unpinBot } = useBotPinning();
 
-  const { newChat } = useChat();
+  const { newChat } = useChatNavigation();
   const { myBots, deleteMyBot, updateStarred, mutateMyBots, isLoadingMyBots } =
     useBot(true);
 

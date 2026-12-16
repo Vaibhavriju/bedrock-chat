@@ -248,3 +248,36 @@ describe('stopping a response', () => {
     await promise;
   });
 });
+
+it('reports the phase from transport and model events and clears it after completion', async () => {
+  vi.stubGlobal('WebSocket', FakeSocket);
+  try {
+    const stream = usePostMessageStreaming
+      .getState()
+      .post({ input, handleStreamingEvent: vi.fn() });
+    const phase = () => usePostMessageStreaming.getState().phase;
+    expect(phase()).toBe('Connecting');
+    await Promise.resolve();
+    const socket = FakeSocket.latest;
+    socket.onopen?.();
+    socket.onmessage?.({ data: 'Session started.' });
+    expect(phase()).toBe('Sending message');
+    socket.onmessage?.({ data: 'Message part received.' });
+    expect(phase()).toBe('Waiting for model');
+    for (const [status, expected] of [
+      ['REASONING', 'Thinking'],
+      ['AGENT_THINKING', 'Using tools'],
+      ['STREAMING', 'Writing response'],
+    ]) {
+      socket.onmessage?.({
+        data: JSON.stringify({ status, log: {}, completion: 'sample' }),
+      });
+      expect(phase()).toBe(expected);
+    }
+    socket.onmessage?.({ data: JSON.stringify({ status: 'STREAMING_END' }) });
+    await stream;
+    expect(phase()).toBe('');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

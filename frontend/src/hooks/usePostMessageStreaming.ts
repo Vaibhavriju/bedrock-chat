@@ -19,6 +19,7 @@ const usePostMessageStreaming = create<{
     handleStreamingEvent: (event: StreamingEvent) => void;
   }) => Promise<StreamResult>;
   errorDetail: string | null;
+  phase: string;
   isActive: boolean;
   isStopping: boolean;
   stop: () => void;
@@ -26,10 +27,18 @@ const usePostMessageStreaming = create<{
   let stopActive: (() => void) | undefined;
   return {
     errorDetail: null,
+    phase: '',
     isActive: false,
     isStopping: false,
     stop: () => stopActive?.(),
     post: async ({ input, handleStreamingEvent }) => {
+      let phase = '';
+      const updatePhase = (next: string) => {
+        if (phase !== next) {
+          phase = next;
+          set({ phase });
+        }
+      };
       if (stopActive) {
         throw new Error(
           'Another response is still running. Stop it or wait for it to finish.'
@@ -45,7 +54,12 @@ const usePostMessageStreaming = create<{
         set({ isStopping: true });
         stopSocket?.();
       };
-      set({ errorDetail: null, isActive: true, isStopping: false });
+      set({
+        errorDetail: null,
+        isActive: true,
+        isStopping: false,
+        phase: 'Connecting',
+      });
       handleStreamingEvent({ type: 'wakeup' });
       try {
         const token = (await fetchAuthSession()).tokens?.idToken?.toString();
@@ -134,6 +148,9 @@ const usePostMessageStreaming = create<{
           resetIdle(CONNECT_TIMEOUT_MS);
 
           ws.onopen = () => {
+            if (settled) {
+              return;
+            }
             resetIdle();
             ws.send(
               JSON.stringify({
@@ -159,11 +176,13 @@ const usePostMessageStreaming = create<{
               ) {
                 return;
               } else if (message.data === 'Session started.') {
+                updatePhase('Sending message');
                 chunkedPayloads.forEach((frame) => ws.send(frame));
                 return;
               } else if (message.data === 'Message part received.') {
                 receivedCount++;
                 if (receivedCount === chunkedPayloads.length) {
+                  updatePhase('Waiting for model');
                   sentToBackend = true;
                   ws.send(
                     JSON.stringify({
@@ -180,6 +199,7 @@ const usePostMessageStreaming = create<{
               if (data.status) {
                 switch (data.status) {
                   case PostStreamingStatus.AGENT_THINKING: {
+                    updatePhase('Using tools');
                     Object.entries(data.log).forEach(
                       ([toolUseId, toolInfo]) => {
                         const typedToolInfo = toolInfo as {
@@ -211,12 +231,14 @@ const usePostMessageStreaming = create<{
                     });
                     break;
                   case PostStreamingStatus.REASONING:
+                    updatePhase('Thinking');
                     handleStreamingEvent({
                       type: 'reasoning',
                       reasoning: data.completion,
                     });
                     break;
                   case PostStreamingStatus.STREAMING:
+                    updatePhase('Writing response');
                     handleStreamingEvent({
                       type: 'text',
                       text: data.completion,
@@ -248,9 +270,7 @@ const usePostMessageStreaming = create<{
                     );
                     break;
                   default:
-                    handleStreamingEvent({
-                      type: 'reset',
-                    });
+                    // Unknown status frames carry no answer text.
                     break;
                 }
               } else {
@@ -277,7 +297,7 @@ const usePostMessageStreaming = create<{
         throw error;
       } finally {
         stopActive = undefined;
-        set({ isActive: false, isStopping: false });
+        set({ isActive: false, isStopping: false, phase: '' });
       }
     },
   };
