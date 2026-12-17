@@ -33,6 +33,7 @@ from strands import Agent
 from strands.telemetry.metrics import EventLoopMetrics
 from strands.types.event_loop import StopReason
 from strands.types.content import Message
+from strands.types.tools import AgentTool
 from strands.types.exceptions import MaxTokensReachedException
 
 logger = logging.getLogger(__name__)
@@ -54,6 +55,7 @@ def converse_with_strands(
     cancel_signal: Event | None = None,
     runtime_model_id: str | None = None,
     model_client_config: Config | None = None,
+    additional_tools: list[AgentTool] | None = None,
 ) -> OnStopInput:
     """
     Chat with Strands agents.
@@ -88,7 +90,7 @@ def converse_with_strands(
     )
 
     prompt_caching_enabled = bot.prompt_caching_enabled if bot is not None else True
-    has_tools = bot is not None and bot.is_agent_enabled()
+    has_tools = bool(additional_tools) or (bot is not None and bot.is_agent_enabled())
 
     agent = create_strands_agent(
         bot=bot,
@@ -102,6 +104,7 @@ def converse_with_strands(
         hooks=[tool_capture],
         runtime_model_id=runtime_model_id,
         model_client_config=model_client_config,
+        additional_tools=additional_tools,
     )
 
     thinking_log: list[SimpleMessageModel] = []

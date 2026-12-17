@@ -47,3 +47,14 @@ describe('chat attachment validation', () => {
     ).toBeUndefined();
   });
 });
+
+it('allows spreadsheet uploads up to 50 MB while keeping the separate document limit', () => {
+  const size = 50 * 1024 * 1024;
+  expect(validateAttachment({ name: 'bill.XLSX', size }, [])).toBeUndefined();
+  expect(
+    validateAttachment({ name: 'bill.csv', size: size + 1 }, [])
+  ).toContain('50 MB');
+  expect(validateAttachment({ name: 'report.pdf', size }, [])).toContain(
+    '25 MB'
+  );
+});

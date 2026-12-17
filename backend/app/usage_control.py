@@ -6,6 +6,7 @@ are application request limits, not AWS billing budgets or token/spend limits.
 
 import hashlib
 import json
+import logging
 import os
 import time
 from datetime import datetime, timedelta, timezone
@@ -25,6 +26,72 @@ BUSINESS_ZONE = ZoneInfo("Asia/Kolkata")
 POLICY_KEY = {"PK": "CONFIG", "SK": "POLICY"}
 MODELS_KEY = {"PK": "CONFIG", "SK": "VERIFIED_MODELS"}
 _serializer, _deserializer = TypeSerializer(), TypeDeserializer()
+
+
+TOKEN_COUNTERS = {
+    "InputTokens": "input",
+    "OutputTokens": "output",
+    "CacheReadTokens": "cacheRead",
+    "CacheWriteTokens": "cacheWrite",
+}
+
+
+def record_model_tokens(
+    subject, model, result, *, client=None, table_name=None, now=None
+):
+    """Add provider-reported usage across all calls in a response, without enforcing a cap."""
+    fields = {
+        "InputTokens": result["input_token_count"],
+        "OutputTokens": result["output_token_count"],
+        "CacheReadTokens": result["cache_read_input_count"],
+        "CacheWriteTokens": result["cache_write_input_count"],
+    }
+    if not any(fields.values()) or subject.startswith("PUBLISHED_API#"):
+        return
+    try:
+        if client is None:
+            client, table_name = storage()
+        if client is None:
+            return
+        stamp = (now or datetime.now(timezone.utc)).astimezone(BUSINESS_ZONE)
+        periods = (stamp.strftime("DAY#%Y-%m-%d"), stamp.strftime("MONTH#%Y-%m"))
+        employee = subject_key(subject)
+        expression = "SET ExpiresAt = :expiry ADD " + ", ".join(
+            f"{key} :{key}" for key in fields
+        )
+        common = {
+            "TableName": table_name,
+            "UpdateExpression": expression,
+            "ExpressionAttributeValues": wire(
+                {
+                    ":expiry": int(stamp.timestamp()) + 100 * 86400,
+                    **{f":{key}": value for key, value in fields.items()},
+                }
+            ),
+        }
+        client.transact_write_items(
+            TransactItems=[
+                {
+                    "Update": {
+                        **common,
+                        "Key": wire({"PK": key, "SK": period}),
+                    }
+                }
+                for key in (f"USER#{employee}", f"USER_MODEL#{employee}#{model}")
+                for period in periods
+            ],
+            ClientRequestToken=str(uuid4()),
+        )
+    except (ClientError, BotoCoreError):
+        logging.getLogger(__name__).warning(
+            "Could not record provider token usage", exc_info=True
+        )
+
+
+def token_totals(item):
+    if not any(key in item for key in TOKEN_COUNTERS):
+        return None
+    return {label: int(item.get(key, 0)) for key, label in TOKEN_COUNTERS.items()}
 
 
 class UsageLimitExceeded(Exception):
@@ -417,7 +484,7 @@ def usage_snapshot(
     for key, label, rule in scopes(
         policy, subject or "not-yet-used", email, model, enforce_access=False
     ):
-        counts = {}
+        counters = {}
         for period, value in [
             ("day", stamp.strftime("%Y-%m-%d")),
             ("month", stamp.strftime("%Y-%m")),
@@ -429,12 +496,14 @@ def usage_snapshot(
                 if client
                 else {}
             )
-            counts[period] = int(item.get("RequestCount", 0))
+            counters[period] = item
         rows.append(
             {
                 "scope": label,
-                "day": counts["day"],
-                "month": counts["month"],
+                "day": int(counters["day"].get("RequestCount", 0)),
+                "month": int(counters["month"].get("RequestCount", 0)),
+                "todayTokens": token_totals(counters["day"]),
+                "monthTokens": token_totals(counters["month"]),
                 **rule.model_dump(),
             }
         )
@@ -445,7 +514,7 @@ def usage_snapshot(
         "model": model,
         "scopes": rows,
         "configured": client is not None,
-        "notice": "Counts include admitted generation attempts, including stopped or failed requests. Counters start with the usage-control release. These are not token or dollar budgets.",
+        "notice": "Requests count admitted attempts. Token totals include responses with reported Bedrock usage since token tracking started.",
     }
 
 
@@ -457,7 +526,7 @@ def employee_usage_page(employees, *, client, table_name, now=None):
     policy = read_policy(client, table_name) if client else UsagePolicy()
     keys = [(f"USER#{subject_key(subject)}", email) for subject, email in employees]
     period_keys = (f"DAY#{day}", f"MONTH#{month}")
-    counts = {}
+    counters = {}
     if client and keys:
         pending = {
             table_name: {
@@ -468,14 +537,16 @@ def employee_usage_page(employees, *, client, table_name, now=None):
                     }
                 ],
                 "ConsistentRead": True,
-                "ProjectionExpression": "PK, SK, RequestCount",
+                "ProjectionExpression": ", ".join(
+                    ("PK", "SK", "RequestCount", *TOKEN_COUNTERS)
+                ),
             }
         }
         for retry in range(3):
             result = client.batch_get_item(RequestItems=pending)
             for entry in result.get("Responses", {}).get(table_name, []):
                 item = unwire(entry)
-                counts[(item["PK"], item["SK"])] = int(item.get("RequestCount", 0))
+                counters[(item["PK"], item["SK"])] = item
             pending = result.get("UnprocessedKeys", {})
             if not pending:
                 break
@@ -487,11 +558,15 @@ def employee_usage_page(employees, *, client, table_name, now=None):
     rows = []
     for pk, email in keys:
         rule = effective_user_rule(policy, email)
+        today = counters.get((pk, period_keys[0]), {})
+        monthly = counters.get((pk, period_keys[1]), {})
         rows.append(
             {
                 "email": email,
-                "day": counts.get((pk, period_keys[0]), 0),
-                "month": counts.get((pk, period_keys[1]), 0),
+                "day": int(today.get("RequestCount", 0)),
+                "month": int(monthly.get("RequestCount", 0)),
+                "todayTokens": token_totals(today),
+                "monthTokens": token_totals(monthly),
                 "dailyRequests": rule.dailyRequests,
                 "monthlyRequests": rule.monthlyRequests,
             }
