@@ -20,7 +20,7 @@ const ExpandableDrawerGroup: React.FC<Props> = ({
       <button
         type="button"
         aria-expanded={isShow}
-        className="flex w-full items-center p-3 text-left text-xs font-semibold tracking-wide opacity-60 transition hover:opacity-100"
+        className="flex w-full items-center px-3 py-2 text-left text-xs font-semibold tracking-wide opacity-60 transition hover:opacity-100"
         onClick={() => {
           setIsShow(!isShow);
         }}>

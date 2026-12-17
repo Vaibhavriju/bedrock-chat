@@ -25,7 +25,7 @@ const DrawerItem: React.FC<Props> = (props) => {
   return (
     <div
       className={twMerge(
-        'group mx-2 my-1 flex min-h-10 min-w-0 items-center rounded-xl',
+        'group mx-2 my-0.5 flex min-h-9 min-w-0 items-center rounded-lg',
         props.isActive
           ? 'bg-aws-sea-blue-light/10 text-aws-sea-blue-light dark:text-aws-sea-blue-dark'
           : 'hover:bg-aws-sea-blue-light/5 dark:hover:bg-aws-paper-dark',
@@ -37,7 +37,7 @@ const DrawerItem: React.FC<Props> = (props) => {
         </div>
       ) : (
         <Link
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-xl px-3 py-2"
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-3 py-2"
           aria-current={props.isActive ? 'page' : undefined}
           to={props.to}
           onClick={props.onClick}>

@@ -238,11 +238,12 @@ def allowed_for_user(policy: UsagePolicy, email: str, models: list[str]):
     ]
 
 
-def scopes(policy, subject, email, model):
+def scopes(policy, subject, email, model, *, enforce_access=True):
     mr = policy.models.get(model, ModelRule())
     ur = effective_user_rule(policy, email)
-    if not mr.enabled or (
-        ur.allowedModels is not None and model not in ur.allowedModels
+    if enforce_access and (
+        not mr.enabled
+        or (ur.allowedModels is not None and model not in ur.allowedModels)
     ):
         raise PermissionError(
             "This model is not enabled for your employee account. Contact your workspace administrator."
@@ -413,12 +414,8 @@ def usage_snapshot(
     policy = read_policy(client, table_name) if client else UsagePolicy()
     stamp = (now or datetime.now(timezone.utc)).astimezone(BUSINESS_ZONE)
     rows = []
-    # Reporting remains available for a now-disabled model/account.
-    safe_policy = policy.model_copy(deep=True)
-    safe_policy.models.setdefault(model, ModelRule()).enabled = True
-    safe_policy.users.setdefault(email.strip().lower(), UserRule()).allowedModels = None
     for key, label, rule in scopes(
-        safe_policy, subject or "not-yet-used", email, model
+        policy, subject or "not-yet-used", email, model, enforce_access=False
     ):
         counts = {}
         for period, value in [
@@ -449,4 +446,59 @@ def usage_snapshot(
         "scopes": rows,
         "configured": client is not None,
         "notice": "Counts include admitted generation attempts, including stopped or failed requests. Counters start with the usage-control release. These are not token or dollar budgets.",
+    }
+
+
+def employee_usage_page(employees, *, client, table_name, now=None):
+    """Read two current counters per employee without scanning the usage table."""
+    stamp = (now or datetime.now(timezone.utc)).astimezone(BUSINESS_ZONE)
+    day = stamp.strftime("%Y-%m-%d")
+    month = stamp.strftime("%Y-%m")
+    policy = read_policy(client, table_name) if client else UsagePolicy()
+    keys = [(f"USER#{subject_key(subject)}", email) for subject, email in employees]
+    period_keys = (f"DAY#{day}", f"MONTH#{month}")
+    counts = {}
+    if client and keys:
+        pending = {
+            table_name: {
+                "Keys": [
+                    wire({"PK": pk, "SK": sk})
+                    for pk, sk in {
+                        (pk, period) for pk, _ in keys for period in period_keys
+                    }
+                ],
+                "ConsistentRead": True,
+                "ProjectionExpression": "PK, SK, RequestCount",
+            }
+        }
+        for retry in range(3):
+            result = client.batch_get_item(RequestItems=pending)
+            for entry in result.get("Responses", {}).get(table_name, []):
+                item = unwire(entry)
+                counts[(item["PK"], item["SK"])] = int(item.get("RequestCount", 0))
+            pending = result.get("UnprocessedKeys", {})
+            if not pending:
+                break
+            time.sleep(0.03 * (retry + 1))
+        if pending:
+            raise UsageControlUnavailable(
+                "Some employee usage could not be read. Please retry."
+            )
+    rows = []
+    for pk, email in keys:
+        rule = effective_user_rule(policy, email)
+        rows.append(
+            {
+                "email": email,
+                "day": counts.get((pk, period_keys[0]), 0),
+                "month": counts.get((pk, period_keys[1]), 0),
+                "dailyRequests": rule.dailyRequests,
+                "monthlyRequests": rule.monthlyRequests,
+            }
+        )
+    return {
+        "employees": rows,
+        "day": day,
+        "month": month,
+        "configured": client is not None,
     }

@@ -300,3 +300,57 @@ def test_policy_changed_during_reservation_is_reloaded_before_any_model_call():
     with pytest.raises(u.UsageLimitExceeded):
         reserve(store)
     assert ("WORKSPACE", "DAY#2026-11-24") not in store.items
+
+
+def test_employee_usage_counts_across_models_and_applies_employee_limits(monkeypatch):
+    other = SimpleNamespace(id="employee-two", email="two@batterypool.com")
+    store = AtomicStore(
+        u.UsagePolicy(
+            revision=1,
+            defaultUser=u.Rule(dailyRequests=10),
+            users={other.email: u.UserRule(monthlyRequests=20)},
+        )
+    )
+    reserve(store)
+    reserve(store, model="claude-v4.5-sonnet")
+    reserve(store, user=other)
+    calls = []
+
+    def read_batch(*, RequestItems):
+        request = RequestItems["synthetic"]
+        calls.append(request)
+        assert request["ConsistentRead"]
+        items = [u.unwire(key) for key in request["Keys"]]
+        if len(calls) == 1:
+            items, pending = items[:-1], request["Keys"][-1:]
+        else:
+            pending = []
+        result = [
+            u.wire(store.items[(key["PK"], key["SK"])])
+            for key in items
+            if (key["PK"], key["SK"]) in store.items
+        ]
+        return {
+            "Responses": {"synthetic": result},
+            "UnprocessedKeys": (
+                {"synthetic": {**request, "Keys": pending}} if pending else {}
+            ),
+        }
+
+    monkeypatch.setattr(store, "batch_get_item", read_batch, raising=False)
+    result = u.employee_usage_page(
+        [
+            (USER.id, USER.email),
+            (other.id, other.email),
+            ("new", "new@batterypool.com"),
+        ],
+        client=store,
+        table_name="synthetic",
+        now=NOW,
+    )
+    assert result["configured"] is True
+    assert len(calls) == 2
+    assert [
+        (x["day"], x["month"], x["dailyRequests"], x["monthlyRequests"])
+        for x in result["employees"]
+    ] == [(2, 2, 10, None), (1, 1, 10, 20), (0, 0, 10, None)]

@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { Model } from '../@types/conversation';
 import { ModelItem } from '../@types/global-config';
 import { AVAILABLE_MODEL_KEYS } from '../constants/index';
-import { useEffect, useMemo, useCallback, useRef, useState } from 'react';
+import { useEffect, useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import useLocalStorage from './useLocalStorage';
 import useGlobalConfig from './useGlobalConfig';
@@ -39,7 +39,7 @@ const OPENAI_GPT_6_SUPPORTED_MEDIA_TYPES = [
 
 const useModelState = create<{
   modelId: Model | undefined;
-  setModelId: (m: Model) => void;
+  setModelId: (m: Model | undefined) => void;
 }>((set) => ({
   modelId: undefined, // Will be set by useEffect based on config/localStorage
   setModelId: (m) => {
@@ -49,16 +49,8 @@ const useModelState = create<{
   },
 }));
 
-// Store the Previous BotId
-const usePreviousBotId = (botId: string | null | undefined) => {
-  const ref = useRef<string | null | undefined>();
-
-  useEffect(() => {
-    ref.current = botId;
-  }, [botId]);
-
-  return ref.current;
-};
+export const resetModelSelection = () =>
+  useModelState.getState().setModelId(undefined);
 
 const useModel = (botId?: string | null, activeModels?: ActiveModels) => {
   const { getGlobalConfig } = useGlobalConfig();
@@ -79,7 +71,6 @@ const useModel = (botId?: string | null, activeModels?: ActiveModels) => {
   }, [activeModels]);
 
   const { t } = useTranslation();
-  const previousBotId = usePreviousBotId(botId);
 
   const availableModels = useMemo<ModelItem[]>(() => {
     return [
@@ -404,29 +395,23 @@ const useModel = (botId?: string | null, activeModels?: ActiveModels) => {
     }) as ModelItem[];
   }, [t, globalConfig]);
 
-  const [filteredModels, setFilteredModels] = useState(availableModels);
-  const { modelId, setModelId } = useModelState();
-  const [recentUseModelId, setRecentUseModelId] = useLocalStorage(
-    'recentUseModelId',
-    '' // Will use getDefaultModel() if localStorage is empty
+  const filteredModels = useMemo(
+    () =>
+      availableModels.filter(
+        (model) =>
+          processedActiveModels[
+            toCamelCase(model.modelId) as keyof ActiveModels
+          ] !== false
+      ),
+    [availableModels, processedActiveModels]
   );
+  const { modelId, setModelId } = useModelState();
 
   // Save the model id by each bot
-  const [botModelId, setBotModelId] = useLocalStorage(
+  const [, setBotModelId] = useLocalStorage(
     botId ? `bot_model_${botId}` : 'temp_model',
     ''
   );
-
-  // Update filtered models when activeModels changes
-  useEffect(() => {
-    if (processedActiveModels) {
-      const filtered = availableModels.filter((model: ModelItem) => {
-        const key = toCamelCase(model.modelId) as keyof ActiveModels;
-        return processedActiveModels[key] !== false;
-      });
-      setFilteredModels(filtered);
-    }
-  }, [processedActiveModels, availableModels]);
 
   const getDefaultModel = useCallback((): Model => {
     // Use the default model from global config if available
@@ -447,73 +432,16 @@ const useModel = (botId?: string | null, activeModels?: ActiveModels) => {
     return filteredModels[0]?.modelId ?? 'amazon-nova-lite';
   }, [filteredModels, globalConfig?.defaultModel]);
 
-  // select the model via list of activeModels
-  const selectModel = useCallback(
-    (targetModelId: Model) => {
-      const modelExists = filteredModels.some(
-        (m: ModelItem) => toCamelCase(m.modelId) === toCamelCase(targetModelId)
-      );
-      return modelExists
-        ? targetModelId
-        : (getDefaultModel() ??
-            filteredModels[0]?.modelId ??
-            'amazon-nova-lite');
-    },
-    [filteredModels, getDefaultModel]
-  );
-
   useEffect(() => {
-    if (processedActiveModels === undefined) {
-      return;
-    }
-
-    // botId is changed
-    if (previousBotId !== botId) {
-      // BotId is undefined, select recent modelId
-      if (!botId) {
-        setModelId(selectModel(recentUseModelId as Model));
-        return;
-      }
-
-      // get botModelId from localStorage
-      // When acquired from botModelID, settings for previousBotID are acquired, so a key is specified and acquired directly from local storage.
-      const botModelId = localStorage.getItem(`bot_model_${botId}`);
-
-      // modelId is in the the LocalStorage. use the saved modelId.
-      if (botModelId) {
-        setModelId(selectModel(botModelId as Model));
-      } else {
-        // If there is no bot-specific model ID, check if the last model used can be used
-        const lastModelAvailable = filteredModels.some(
-          (m: ModelItem) => m.modelId === recentUseModelId
-        );
-
-        // If the last model used is available, use it.
-        if (lastModelAvailable) {
-          setModelId(selectModel(recentUseModelId as Model));
-          return;
-        } else {
-          // Use the default model if not available
-          setModelId(selectModel(getDefaultModel()));
-        }
-      }
-    } else {
-      // Processing when botId and previousBotID are the same, but there is an update in FilteredModels
-      if (botId) {
-        const lastModelAvailable = filteredModels.some(
-          (m: ModelItem) =>
-            toCamelCase(m.modelId) === toCamelCase(recentUseModelId) ||
-            toCamelCase(m.modelId) === toCamelCase(botModelId)
-        );
-        if (!lastModelAvailable) {
-          setModelId(selectModel(getDefaultModel()));
-        } else {
-          setModelId(selectModel(recentUseModelId as Model));
-        }
+    if (botId) {
+      try {
+        const remembered = localStorage.getItem(`bot_model_${botId}`);
+        setModelId(remembered ? (remembered as Model) : undefined);
+      } catch {
+        setModelId(undefined);
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [botId]);
+  }, [botId, setModelId]);
 
   // A policy refresh can remove a remembered model. Derive a permitted
   // selection immediately instead of leaving a stale ID in the composer.
@@ -532,12 +460,12 @@ const useModel = (botId?: string | null, activeModels?: ActiveModels) => {
     isLoadingModels: !globalConfig && !modelConfigError,
     modelConfigError: Boolean(modelConfigError),
     setModelId: (model: Model) => {
-      setRecentUseModelId(model);
       if (botId) {
         setBotModelId(model);
       }
       setModelId(model);
     },
+    applyConversationModel: setModelId,
     model,
     disabledImageUpload: (model?.supportMediaType.length ?? 0) === 0,
     acceptMediaType:

@@ -54,8 +54,8 @@ async function click(text: string) {
 }
 async function save() {
   await act(async () => {
-    host
-      .querySelector('form')!
+    button('Save limits')
+      .closest('form')!
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   });
 }
@@ -138,4 +138,46 @@ it('adds an employee override and model access choices without creating an accou
   expect(host.textContent).toContain('person@batterypool.com');
   expect(mocks.put).not.toHaveBeenCalled();
   expect(host.textContent).toContain('does not create an employee account');
+});
+
+it('lists per-person usage with authenticated pagination', async () => {
+  mocks.once.mockImplementation(async (path, params) => {
+    if (path !== 'admin/limits/employees') {
+      return { data: mocks.data };
+    }
+    return {
+      data: {
+        configured: true,
+        day: '2026-12-17',
+        month: '2026-12',
+        nextCursor: params.cursor ? null : 'page-two',
+        employees: [
+          {
+            email: params.cursor
+              ? 'two@batterypool.com'
+              : 'one@batterypool.com',
+            day: 7,
+            month: 20,
+            dailyRequests: 10,
+            monthlyRequests: 50,
+          },
+        ],
+      },
+    };
+  });
+  await render();
+  await change('Employee email prefix', 'one');
+  await click('Load employee usage');
+  expect(host.textContent).toContain('one@batterypool.com');
+  expect(host.textContent).toContain('7 / 10');
+  expect(mocks.once.mock.lastCall?.[1]).toEqual({
+    prefix: 'one',
+    cursor: undefined,
+  });
+  await click('Next');
+  expect(host.textContent).toContain('two@batterypool.com');
+  expect(mocks.once.mock.lastCall?.[1]).toEqual({
+    prefix: 'one',
+    cursor: 'page-two',
+  });
 });
