@@ -354,3 +354,36 @@ def test_employee_usage_counts_across_models_and_applies_employee_limits(monkeyp
         (x["day"], x["month"], x["dailyRequests"], x["monthlyRequests"])
         for x in result["employees"]
     ] == [(2, 2, 10, None), (1, 1, 10, 20), (0, 0, 10, None)]
+
+
+def test_measured_tokens_update_employee_and_model_periods_without_quota_changes():
+    from unittest.mock import Mock
+
+    client = Mock()
+    u.record_model_tokens(
+        USER.id,
+        MODEL,
+        {
+            "input_token_count": 53,
+            "output_token_count": 10,
+            "cache_read_input_count": 200,
+            "cache_write_input_count": 8,
+        },
+        client=client,
+        table_name="usage",
+        now=NOW,
+    )
+    operations = client.transact_write_items.call_args.kwargs["TransactItems"]
+    keys = [u.unwire(operation["Update"]["Key"]) for operation in operations]
+    assert {key["PK"] for key in keys} == {
+        f"USER#{u.subject_key(USER.id)}",
+        f"USER_MODEL#{u.subject_key(USER.id)}#{MODEL}",
+    }
+    assert {key["SK"] for key in keys} == {"DAY#2026-11-24", "MONTH#2026-11"}
+    assert len(operations) == 4
+    for operation in operations:
+        assert "RequestCount" not in operation["Update"]["UpdateExpression"]
+        fields = u.unwire(operation["Update"]["ExpressionAttributeValues"])
+        assert fields[":OutputTokens"] == 10
+        assert fields[":CacheReadTokens"] == 200
+    assert u.token_totals({"RequestCount": 10}) is None

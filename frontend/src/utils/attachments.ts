@@ -1,6 +1,7 @@
 import {
   MAX_ATTACHED_FILES,
   MAX_FILE_SIZE_BYTES,
+  MAX_SPREADSHEET_SIZE_BYTES,
   SUPPORTED_FILE_EXTENSIONS,
 } from '../constants/supportedAttachedFiles';
 
@@ -38,8 +39,12 @@ export function validateAttachment(
   if (!file.size) {
     return 'This file is empty.';
   }
-  if (file.size > MAX_FILE_SIZE_BYTES) {
-    return 'Choose a file up to 25 MB. Split larger files or use a knowledge-base bot.';
+  const isSpreadsheet = /\.(xlsx|csv|tsv)$/i.test(file.name);
+  const limit = isSpreadsheet
+    ? MAX_SPREADSHEET_SIZE_BYTES
+    : MAX_FILE_SIZE_BYTES;
+  if (file.size > limit) {
+    return `Choose a file up to ${limit / (1024 * 1024)} MB.`;
   }
   if (current.length >= MAX_ATTACHED_FILES) {
     return 'Attach up to 10 files per message.';

@@ -178,6 +178,53 @@ def test_spreadsheet_values_and_sheet_names_are_preserved(storage):
     assert "formulas" in result["notice"]
 
 
+def test_large_spreadsheet_attaches_a_bounded_preview_and_preserves_the_original(
+    storage,
+):
+    book = Workbook(write_only=True)
+    sheet = book.create_sheet("Bill entries")
+    sheet.append(["Invoice", "Charge"])
+    for index in range(1_600):
+        sheet.append([f"Invoice {index}: " + ("x" * 410), index])
+    book.create_sheet("Cover").append(["Billing overview", "December"])
+    output = io.BytesIO()
+    book.save(output)
+    raw = output.getvalue()
+
+    assert len(raw) < uploads.MAX_UPLOAD_BYTES
+    result = finish(storage, "IoT Bill Summary.xlsx", raw)
+    manifest, content = uploads.attachment_content(result["objectKey"])
+    text = content.decode()
+    assert len(text) <= 30_000
+    assert manifest["characters"] == len(text)
+    assert "Workbook preview only" in manifest["notice"]
+    assert "WORKBOOK PREVIEW" in text
+    assert "whole-workbook totals" in text
+    assert "Sheet: Bill entries" in text and "Row 1: Invoice\tCharge" in text
+    assert "[clipped]" in text
+    assert "Sheet: Cover" in text and "Billing overview\tDecember" in text
+    assert "Invoice 1599" not in text
+    assert (
+        storage.objects[result["objectKey"].removesuffix("manifest.json") + "raw"]
+        == raw
+    )
+
+
+def test_formatted_empty_columns_do_not_trigger_spreadsheet_preview(storage):
+    book = Workbook()
+    sheet = book.active
+    for index in range(1, 85):
+        sheet.cell(index, 1, f"Row {index}")
+    sheet.cell(85, 16_384).number_format = "0.00"
+    output = io.BytesIO()
+    book.save(output)
+
+    result = finish(storage, "Formatted.xlsx", output.getvalue())
+    _, payload = uploads.attachment_content(result["objectKey"])
+    assert "Workbook preview" not in result["notice"]
+    assert payload.decode().splitlines()[-1] == "Row 84"
+
+
 def test_native_document_and_legacy_source_file_conversion(storage):
     result = finish(storage, "report.PDF", b"%PDF-test")
     model = AttachmentContentModel(
@@ -292,3 +339,65 @@ def test_pdf_above_native_limit_extracts_searchable_text_without_truncation(stor
     assert manifest["kind"] == "text"
     assert b"BatteryPool searchable content" in payload
     assert "scanned pages" in manifest["notice"]
+
+
+def test_chat_uses_spreadsheet_tools_without_inlining_workbook_cells(
+    storage, monkeypatch
+):
+    from unittest.mock import patch
+
+    from app.repositories.common import RecordNotFoundError
+    from app.routes.schemas.conversation import ChatInput
+    from app.usecases.chat import chat
+    from app.user import User
+
+    ready = finish(storage, "bill.csv", b"device,charge\nunique-value,42")
+    request = ChatInput.model_validate(
+        {
+            "conversationId": "chat-one",
+            "message": {
+                "role": "user",
+                "model": "claude-v4.6-sonnet",
+                "parentMessageId": "system",
+                "content": [
+                    {
+                        "contentType": "attachment",
+                        "objectKey": ready["objectKey"],
+                        "fileName": "bill.csv",
+                    },
+                    {"contentType": "text", "body": "Calculate the bill"},
+                ],
+            },
+        }
+    )
+    user = User(id="alice", name="Alice", email="alice@example.com", groups=[])
+    monkeypatch.setenv("USE_STRANDS", "true")
+    with (
+        patch(
+            "app.usecases.chat.find_conversation_by_id",
+            side_effect=RecordNotFoundError("new"),
+        ),
+        patch("app.usecases.chat.reserve_generation", return_value=None),
+        patch("app.strands_integration.chat_strands.converse_with_strands") as converse,
+        patch("app.usecases.chat.post_process_result", return_value=(None, None)),
+    ):
+        chat(user, request)
+    params = converse.call_args.kwargs
+    assert [tool.tool_name for tool in params["additional_tools"]] == [
+        "inspect_spreadsheet",
+        "query_spreadsheet",
+    ]
+    prompt = params["messages"][-1].model_dump_json()
+    assert "Spreadsheet attachment workbook_1: bill.csv" in prompt
+    assert "unique-value" not in prompt
+
+
+def test_spreadsheet_limit_is_independent_of_document_upload_limit(storage):
+    size = 50 * 1024 * 1024
+    ready = uploads.create_upload("alice", "bill.XLSX", size)
+    assert ready["uploadId"]
+    assert storage.posts[-1]["Conditions"][0] == ["content-length-range", size, size]
+    with pytest.raises(ValueError, match="50 MB"):
+        uploads.create_upload("alice", "bill.csv", size + 1)
+    with pytest.raises(ValueError, match="25 MB"):
+        uploads.create_upload("alice", "report.pdf", size)

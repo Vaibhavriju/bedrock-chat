@@ -87,4 +87,5 @@ export const SUPPORTED_FILE_EXTENSIONS = [
 // Larger PDFs and Office/source archives are processed to bounded text on the server.
 export const MAX_FILE_SIZE_MB = 25;
 export const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024;
+export const MAX_SPREADSHEET_SIZE_BYTES = 50 * 1024 * 1024;
 export const MAX_ATTACHED_FILES = 10;

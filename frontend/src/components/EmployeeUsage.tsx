@@ -51,7 +51,7 @@ export default function EmployeeUsage() {
     <section className="my-6 rounded-2xl border border-gray/20 bg-white p-5 dark:bg-aws-ui-color-dark">
       <h2 className="text-lg font-semibold">Employee usage</h2>
       <p className="mt-1 text-sm opacity-75">
-        Generation requests across all models, using India time.
+        Requests and reported model tokens across all models, using India time.
       </p>
       <form
         className="my-4 flex flex-wrap gap-2"
@@ -97,6 +97,12 @@ export default function EmployeeUsage() {
                   <th scope="col" className="px-2 py-3">
                     This month / limit
                   </th>
+                  <th scope="col" className="px-2 py-3">
+                    Monthly input tokens
+                  </th>
+                  <th scope="col" className="px-2 py-3">
+                    Monthly output tokens
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -114,6 +120,12 @@ export default function EmployeeUsage() {
                     <td className="px-2 py-3 whitespace-nowrap">
                       {employee.month.toLocaleString()} /{' '}
                       {employee.monthlyRequests?.toLocaleString() ?? 'No cap'}
+                    </td>
+                    <td className="px-2 py-3 whitespace-nowrap">
+                      {employee.monthTokens?.input.toLocaleString() ?? '—'}
+                    </td>
+                    <td className="px-2 py-3 whitespace-nowrap">
+                      {employee.monthTokens?.output.toLocaleString() ?? '—'}
                     </td>
                   </tr>
                 ))}

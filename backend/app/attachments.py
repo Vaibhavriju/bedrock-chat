@@ -7,6 +7,7 @@ import re
 import uuid
 import zipfile
 from functools import lru_cache
+from itertools import islice
 from pathlib import PurePosixPath
 from xml.etree import ElementTree
 
@@ -14,6 +15,9 @@ import boto3
 from botocore.exceptions import ClientError
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+MAX_SPREADSHEET_BYTES = 50 * 1024 * 1024
+MAX_WORKBOOK_EXPANDED_BYTES = 160 * 1024 * 1024
+SPREADSHEET_EXTENSIONS = {".xlsx", ".csv", ".tsv"}
 MAX_TEXT_CHARACTERS = 600_000
 MAX_ARCHIVE_BYTES = 50 * 1024 * 1024
 MAX_ARCHIVE_ENTRIES = 1000
@@ -139,6 +143,14 @@ def prefix(user_id: str, upload_id: str) -> str:
     return f"chat-attachments/{user_id}/{upload_id}/"
 
 
+def is_spreadsheet(name: str) -> bool:
+    return PurePosixPath(name.lower()).suffix in SPREADSHEET_EXTENSIONS
+
+
+def max_upload_bytes(name: str) -> int:
+    return MAX_SPREADSHEET_BYTES if is_spreadsheet(name) else MAX_UPLOAD_BYTES
+
+
 def supported_file(name: str) -> bool:
     path = PurePosixPath(name.lower())
     return path.suffix in SUPPORTED_EXTENSIONS or path.name in SPECIAL_NAMES
@@ -183,8 +195,9 @@ def create_upload(user_id: str, filename: str, size: int) -> dict:
         raise ValueError(
             "Unsupported file. Upload code, text, PDF, Office documents, or a source ZIP."
         )
-    if not 0 < size <= MAX_UPLOAD_BYTES:
-        raise ValueError("Choose a non-empty file up to 25 MB.")
+    limit = max_upload_bytes(filename)
+    if not 0 < size <= limit:
+        raise ValueError(f"Choose a non-empty file up to {limit // (1024 * 1024)} MB.")
     upload_id = uuid.uuid4().hex
     root = prefix(user_id, upload_id).replace(
         "chat-attachments/", "chat-upload-staging/", 1
@@ -243,8 +256,120 @@ def checked_archive(data: bytes) -> zipfile.ZipFile:
     return archive
 
 
+def open_spreadsheet(data: bytes):
+    from openpyxl import load_workbook
+
+    # XLSX uses compressed XML. Bound both the decompression work and the
+    # shared string table, which openpyxl keeps in memory in read-only mode.
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        entries = archive.infolist()
+        if (
+            sum(entry.file_size for entry in entries) > MAX_WORKBOOK_EXPANDED_BYTES
+            or len(entries) > MAX_ARCHIVE_ENTRIES
+            or any(entry.flag_bits & 1 for entry in entries)
+            or any(
+                entry.filename == "xl/sharedStrings.xml"
+                and entry.file_size > 24 * 1024 * 1024
+                for entry in entries
+            )
+        ):
+            raise ValueError(
+                "This workbook is too complex to read safely. Export the needed tabs as CSV."
+            )
+    return load_workbook(
+        io.BytesIO(data), read_only=True, data_only=True, keep_links=False
+    )
+
+
+def spreadsheet_preview(book) -> str:
+    """Give the model a bounded view of the workbook without implying full coverage."""
+    header = (
+        "WORKBOOK PREVIEW: Selected rows from the start of each sheet. "
+        "The original workbook is retained. Unshown rows and clipped cell text "
+        "are excluded. Use this for an overview only; whole-workbook totals and "
+        "reconciliation require the complete data."
+    )
+    sheet_count = len(book.worksheets)
+    count_line = f"Included sheets: {sheet_count} of {sheet_count}."
+    budget = min(MAX_TEXT_CHARACTERS, 30_000)
+    parts = []
+    length = len(header) + len(count_line) + 2
+    for sheet in book:
+        section = [f"Sheet: {sheet.title}"]
+        shown = 0
+        # Cap both the number of rows searched and how much text can enter chat.
+        for row_number, row in enumerate(islice(sheet.values, 30), start=1):
+            line = "\t".join("" if value is None else str(value) for value in row)
+            line = line.rstrip("\t")
+            if not line.strip():
+                continue
+            if len(line) > 400:
+                line = line[:400] + " [clipped]"
+            section.append(f"Row {row_number}: {line}")
+            shown += 1
+            if shown == 6:
+                break
+        if not shown:
+            section.append("No stored values in the first 30 rows.")
+        section_text = "\n".join(section)
+        if length + len(section_text) + 2 > budget:
+            break
+        parts.append(section_text)
+        length += len(section_text) + 2
+    return checked_text(
+        "\n\n".join(
+            [header, f"Included sheets: {len(parts)} of {sheet_count}.", *parts]
+        )
+    )
+
+
+def extract_spreadsheet(data: bytes) -> tuple[str, bytes, str]:
+    book = open_spreadsheet(data)
+    parts: list[str] = []
+    length = 0
+    rows_scanned = 0
+    note = "Uncached formulas may be blank; charts, formatting and macros are not included."
+    try:
+        for sheet in book:
+            # Excel dimensions may include thousands of formatted but empty cells.
+            sheet.reset_dimensions()
+        for sheet in book:
+            heading = f"Sheet: {sheet.title}"
+            parts.append(heading)
+            length += len(heading) + 1
+            for row in sheet.values:
+                rows_scanned += 1
+                line = "\t".join("" if value is None else str(value) for value in row)
+                line = line.rstrip("\t")
+                if line:
+                    length += len(line) + 1
+                    parts.append(line)
+                if length > MAX_TEXT_CHARACTERS or rows_scanned > 100_000:
+                    preview = spreadsheet_preview(book)
+                    return (
+                        "text",
+                        preview.encode(),
+                        "Workbook preview only. The original is saved; "
+                        f"use a smaller export for exact totals. {note}",
+                    )
+        return (
+            "text",
+            checked_text("\n".join(parts)).encode(),
+            f"Sheet values extracted. {note}",
+        )
+    finally:
+        book.close()
+
+
+def spreadsheet_requires_tool(filename: str, size: int) -> bool:
+    suffix = PurePosixPath(filename.lower()).suffix
+    if suffix == ".xlsx":
+        return size > NATIVE_DOCUMENT_BYTES
+    return suffix in {".csv", ".tsv"} and size > MAX_TEXT_CHARACTERS
+
+
 def extract_file(filename: str, data: bytes) -> tuple[str, bytes, str]:
-    """Return kind, complete payload and a visible extraction notice; never truncate."""
+    """Return the payload for chat and a visible notice about its coverage."""
     suffix = PurePosixPath(filename.lower()).suffix
     if suffix in {".pdf", ".doc", ".xls"} and len(data) <= NATIVE_DOCUMENT_BYTES:
         return "document", data, "Original document; use a Claude model."
@@ -275,32 +400,13 @@ def extract_file(filename: str, data: bytes) -> tuple[str, bytes, str]:
             checked_text("\n\n".join(parts)).encode(),
             "Text extracted from large PDF; scanned pages, diagrams and images are not included.",
         )
+    if spreadsheet_requires_tool(filename, len(data)):
+        notice = "Original spreadsheet saved for analysis with a tool-capable model."
+        # Leave larger spreadsheet parsing to the analysis tool. The upload
+        # endpoint returns promptly without sending the workbook to the LLM.
+        return "text", notice.encode(), notice
     if suffix == ".xlsx":
-        from openpyxl import load_workbook
-
-        with checked_archive(data):
-            pass
-        book = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-        parts = []
-        length = 0
-        try:
-            for sheet in book:
-                parts.append(f"\nSheet: {sheet.title}\n")
-                for row in sheet.iter_rows(values_only=True):
-                    line = "\t".join("" if v is None else str(v) for v in row)
-                    length += len(line) + 1
-                    if length > MAX_TEXT_CHARACTERS:
-                        raise ValueError(
-                            "Spreadsheet exceeds 600,000 extracted characters. Export the relevant sheets or rows; nothing was truncated."
-                        )
-                    parts.append(line)
-        finally:
-            book.close()
-        return (
-            "text",
-            checked_text("\n".join(parts)).encode(),
-            "Sheet values extracted. Uncached formulas may be blank; charts, formatting and macros are not included.",
-        )
+        return extract_spreadsheet(data)
     if suffix in {".docx", ".pptx", ".zip"}:
         with checked_archive(data) as archive:
             if suffix in {".docx", ".pptx"}:
@@ -396,7 +502,7 @@ def complete_upload(user_id: str, upload_id: str) -> dict:
         }
     staging = root.replace("chat-attachments/", "chat-upload-staging/", 1)
     pending = json.loads(read_object(staging + "upload.json", 4096))
-    data = read_object(staging + "raw", MAX_UPLOAD_BYTES)
+    data = read_object(staging + "raw", max_upload_bytes(pending["filename"]))
     if len(data) != pending["size"]:
         raise ValueError("Upload is incomplete. Remove the file and upload it again.")
     try:
@@ -419,6 +525,8 @@ def complete_upload(user_id: str, upload_id: str) -> dict:
         "characters": len(payload.decode()) if kind == "text" else 0,
         "notice": notice,
     }
+    if spreadsheet_requires_tool(pending["filename"], len(data)):
+        manifest["requiresSpreadsheetTool"] = True
     key = root + "manifest.json"
     put_json(key, manifest, unattached=True)
     s3().delete_objects(

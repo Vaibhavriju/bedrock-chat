@@ -18,6 +18,7 @@ from strands.hooks import (
     HookRegistry,
 )
 from strands.models import BedrockModel
+from strands.types.tools import AgentTool
 from botocore.config import Config
 
 from app.strands_integration.agent.config import get_bedrock_model_config
@@ -57,6 +58,7 @@ def create_strands_agent(
     hooks: list[HookProvider | HookCallback] | None = None,
     runtime_model_id: str | None = None,
     model_client_config: Config | None = None,
+    additional_tools: list[AgentTool] | None = None,
 ) -> Agent:
     model_config = get_bedrock_model_config(
         model_name=model_name,
@@ -84,7 +86,7 @@ def create_strands_agent(
 
     agent = Agent(
         model=model,
-        tools=get_strands_tools(bot, model_name),  # type: ignore
+        tools=[*get_strands_tools(bot, model_name), *(additional_tools or [])],  # type: ignore
         hooks=hooks,
         system_prompt=system_prompt,
     )

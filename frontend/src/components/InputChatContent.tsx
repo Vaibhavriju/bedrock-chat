@@ -353,7 +353,7 @@ const InputChatContent = forwardRef<HTMLElement, Props>(
                 disabled={props.isLoading || props.disabled}
                 icon
                 onChange={onChangeFile}>
-                <span title="Attach files up to 25 MB each">
+                <span title="Attach spreadsheets up to 50 MB, other files up to 25 MB">
                   <LuFilePlus2 />
                   <span className="sr-only">Attach files</span>
                 </span>
@@ -421,12 +421,11 @@ const InputChatContent = forwardRef<HTMLElement, Props>(
           )}
           <div className="workspace-composer-help px-4 pb-3 text-xs leading-relaxed text-dark-gray dark:text-light-gray">
             <p>
-              Code, source ZIPs, PDFs, spreadsheets & slides · 25 MB/file · 10
-              files · 100 MB total
+              Spreadsheets up to 50 MB · Other files up to 25 MB · 10 files and
+              100 MB total
             </p>
             <p className="mt-1 opacity-75">
-              Up to 600,000 extracted characters per conversation. Enter to send
-              · Shift+Enter for a new line.
+              Enter to send · Shift+Enter for a new line.
             </p>
           </div>
           {needsDocumentModel && (

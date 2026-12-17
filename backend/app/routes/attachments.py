@@ -5,6 +5,7 @@ from pydantic import Field
 from urllib.parse import quote
 from app.attachments import (
     attachment_content,
+    MAX_SPREADSHEET_BYTES,
     bucket_name,
     complete_upload,
     create_upload,
@@ -19,7 +20,7 @@ router = APIRouter(tags=["conversation"])
 
 class UploadInput(BaseSchema):
     filename: str = Field(min_length=1, max_length=240)
-    size: int = Field(gt=0, le=25 * 1024 * 1024)
+    size: int = Field(gt=0, le=MAX_SPREADSHEET_BYTES)
 
 
 @router.post("/attachments/uploads")
