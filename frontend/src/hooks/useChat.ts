@@ -19,7 +19,7 @@ import usePostMessageStreaming, {
 } from './usePostMessageStreaming';
 import { ulid } from 'ulid';
 import { convertMessageMapToArray } from '../utils/MessageUtils';
-import useModel from './useModel';
+import useModel, { resetModelSelection } from './useModel';
 import useFeedbackApi from './useFeedbackApi';
 import { useMachine } from '@xstate/react';
 import { streamingStateMachine } from './xstates/streaming';
@@ -258,6 +258,7 @@ const useChatState = create<{
 });
 
 function newChat() {
+  resetModelSelection();
   usePostMessageStreaming.getState().stop();
   useChatState.setState((state) => ({
     conversationId: '',
@@ -316,7 +317,7 @@ const useChat = (onConversationCreated?: (id: string) => void) => {
     isActive: canStop,
     isStopping: stoppingMessage,
   } = usePostMessageStreaming();
-  const { modelId, setModelId, availableModels } = useModel();
+  const { modelId, applyConversationModel, availableModels } = useModel();
 
   const conversationApi = useConversationApi();
   const feedbackApi = useFeedbackApi();
@@ -392,7 +393,7 @@ const useChat = (onConversationCreated?: (id: string) => void) => {
       if (!keepSelection) {
         setCurrentMessageId(data.lastMessageId);
       }
-      setModelId(getPostedModel());
+      applyConversationModel(getPostedModel());
       reloadRelatedDocuments();
     }
     if (

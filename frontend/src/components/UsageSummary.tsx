@@ -1,16 +1,19 @@
 import { UsageSnapshot } from '../@types/usage-control';
 
 export default function UsageSummary({ data }: { data: UsageSnapshot }) {
+  if (!data.configured) {
+    return (
+      <p role="status">Usage tracking is unavailable in this workspace.</p>
+    );
+  }
   return (
     <div>
-      <p className="mb-3 text-sm">
-        Day: {data.day} · Month: {data.month} · Resets in {data.timezone}
-      </p>
+      <p className="mb-3 text-sm">{data.day} · Resets at midnight India time</p>
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead>
             <tr>
-              <th className="p-2">Scope</th>
+              <th className="p-2">Requests</th>
               <th className="p-2">Today / cap</th>
               <th className="p-2">This month / cap</th>
             </tr>

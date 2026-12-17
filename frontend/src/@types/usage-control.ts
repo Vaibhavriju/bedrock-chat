@@ -25,6 +25,19 @@ export type UsageSnapshot = {
   notice: string;
   scopes: (UsageRule & { scope: string; day: number; month: number })[];
 };
+export type EmployeeUsagePage = {
+  configured: boolean;
+  day: string;
+  month: string;
+  nextCursor: string | null;
+  employees: {
+    email: string;
+    day: number;
+    month: number;
+    dailyRequests: number | null;
+    monthlyRequests: number | null;
+  }[];
+};
 export const emptyRule = (): UsageRule => ({
   dailyRequests: null,
   monthlyRequests: null,

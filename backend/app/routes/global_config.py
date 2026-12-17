@@ -19,7 +19,18 @@ def get_global_config(request: Request):
         global_models = allowed_for_user(
             read_policy(), request.state.current_user.email, global_models
         )
-    default_model = get_default_model()
+    configured_default = get_default_model()
+    # Choose only from models that passed runtime and employee policy checks.
+    sonnet_preferences = (
+        "claude-v5.5-sonnet",
+        "claude-v4.6-sonnet",
+        "claude-v4.5-sonnet",
+        "claude-v4-sonnet",
+    )
+    default_model = next(
+        (model for model in sonnet_preferences if model in global_models),
+        configured_default,
+    )
     logo_path = get_logo_path()
     return {
         "globalAvailableModels": global_models,

@@ -42,9 +42,10 @@ vi.mock('./useFeedbackApi', () => ({
   default: () => ({ putFeedback: vi.fn() }),
 }));
 vi.mock('./useModel', () => ({
+  resetModelSelection: vi.fn(),
   default: () => ({
     modelId: 'claude-v4.6-sonnet',
-    setModelId: vi.fn(),
+    applyConversationModel: vi.fn(),
     availableModels: mocks.models,
   }),
 }));

@@ -15,6 +15,8 @@ import useBot from '../hooks/useBot';
 import { useChatNavigation } from '../hooks/useChat';
 import { usePageLabel, usePageTitlePathPattern } from '../routes';
 import useLoginUser from '../hooks/useLoginUser';
+import useModel from '../hooks/useModel';
+import UsageDialog from '../components/UsageDialog';
 import DialogConfirmDeleteChat from '../components/DialogConfirmDeleteChat';
 import DialogConfirmClearConversations from '../components/DialogConfirmClearConversations';
 import DialogSelectLanguage from '../components/DialogSelectLanguage';
@@ -41,7 +43,9 @@ const AppContent: React.FC<Props> = (props) => {
   const { pinnedBots, starredBots, recentlyUsedUnstarredBots } = useBot();
   const { newChat, isGeneratedTitle } = useChatNavigation();
   const { isConversationOrNewChat, pathPattern } = usePageTitlePathPattern();
-  const { isAdmin } = useLoginUser();
+  const { isAdmin, userId } = useLoginUser();
+  const { modelId, availableModels } = useModel();
+  const [showUsage, setShowUsage] = useState(false);
   const [theme] = useLocalStorage('theme', 'light');
   useEffect(() => {
     document.documentElement.className = theme;
@@ -92,6 +96,7 @@ const AppContent: React.FC<Props> = (props) => {
     <div className="workspace relative flex h-dvh w-full overflow-hidden bg-aws-paper-light text-aws-font-color-light dark:bg-aws-paper-dark dark:text-aws-font-color-dark">
       <Drawer
         isAdmin={isAdmin}
+        onShowUsage={() => setShowUsage(true)}
         pinnedBots={pinnedBots}
         conversations={conversations}
         starredBots={starredBots}
@@ -146,6 +151,14 @@ const AppContent: React.FC<Props> = (props) => {
         onClose={() => setIsOpenDrawerOptions(false)}
       />
 
+      {showUsage && userId && (
+        <UsageDialog
+          key={userId}
+          model={modelId}
+          models={availableModels}
+          onClose={() => setShowUsage(false)}
+        />
+      )}
       <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <header className="flex h-12 shrink-0 items-center gap-2 border-b border-gray/20 bg-white px-3 lg:hidden dark:bg-aws-ui-color-dark">
           <button

@@ -57,7 +57,6 @@ import ButtonStar from '../components/ButtonStar.tsx';
 import MenuBot from '../components/MenuBot.tsx';
 import ChatWelcome from '../components/ChatWelcome';
 import ConversationExportDialog from '../components/ConversationExportDialog';
-import UsageDialog from '../components/UsageDialog';
 
 const EMPTY_DOCUMENTS: RelatedDocument[] = [];
 
@@ -204,11 +203,9 @@ const ChatPage: React.FC = () => {
   const {
     disabledImageUpload,
     availableModels,
-    modelId: activeModelId,
     isLoadingModels,
     modelConfigError,
   } = useModel();
-  const [showUsage, setShowUsage] = useState(false);
   const { pinBot, unpinBot } = useBotPinning();
 
   const {
@@ -630,12 +627,6 @@ const ChatPage: React.FC = () => {
                 .replace(/-/g, ' ')}
             </div>
           )}
-          <button
-            type="button"
-            className="ml-2 shrink-0 rounded-lg border border-gray/20 px-3 py-2 text-sm"
-            onClick={() => setShowUsage(true)}>
-            Your usage
-          </button>
           {messages.length > 0 && (
             <button
               type="button"
@@ -884,12 +875,6 @@ const ChatPage: React.FC = () => {
         />
       </div>
       <BottomHelper />
-      {showUsage && (
-        <UsageDialog
-          model={getPostedModel() || activeModelId}
-          onClose={() => setShowUsage(false)}
-        />
-      )}
       {exportTarget && (
         <ConversationExportDialog
           isOpen

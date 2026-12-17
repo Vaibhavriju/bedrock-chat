@@ -1,4 +1,10 @@
-import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   PiCheck,
@@ -8,7 +14,7 @@ import {
   PiTrash,
   PiX,
 } from 'react-icons/pi';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import useConversation from '../hooks/useConversation';
 import useConversationSearch from '../hooks/useConversationSearch';
 import { ConversationMeta } from '../@types/conversation';
@@ -23,6 +29,7 @@ import ConversationSearchResults from '../components/ConversationSearchResults';
 const ConversationHistoryPage: React.FC = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const [isOpenDeleteDialog, setIsOpenDeleteDialog] = useState(false);
   const [targetConversation, setTargetConversation] =
     useState<ConversationMeta>();
@@ -32,6 +39,12 @@ const ConversationHistoryPage: React.FC = () => {
   const [tempTitle, setTempTitle] = useState('');
   const [inputValue, setInputValue] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (params.has('search')) {
+      searchRef.current?.focus();
+    }
+  }, [params]);
 
   const { setConversationId, newChat } = useChatNavigation();
   const {
@@ -177,6 +190,7 @@ const ConversationHistoryPage: React.FC = () => {
         searchCondition={
           <div className="relative mb-2">
             <InputText
+              ref={searchRef}
               icon={<PiMagnifyingGlass />}
               placeholder={t(
                 'conversationHistory.search.placeholder',
@@ -187,7 +201,7 @@ const ConversationHistoryPage: React.FC = () => {
             />
             {inputValue && (
               <button
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray hover:text-dark-gray"
+                className="absolute top-1/2 right-3 -translate-y-1/2 text-gray hover:text-dark-gray"
                 onClick={handleClearSearch}>
                 <PiX size={20} />
               </button>

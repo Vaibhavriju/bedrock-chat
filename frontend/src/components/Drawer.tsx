@@ -18,7 +18,8 @@ import {
   PiCheck,
   PiCompass,
   PiListBullets,
-  PiNotePencil,
+  PiMagnifyingGlass,
+  PiPlus,
   PiPencilLine,
   PiPlugs,
   PiPresentationChart,
@@ -53,6 +54,7 @@ type Props = BaseProps & {
     title: string
   ) => Promise<void>;
   onSignOut: () => void;
+  onShowUsage?: () => void;
   onDeleteConversation: (conversation: ConversationMeta) => void;
   onClearConversations: () => void;
   onSelectLanguage: () => void;
@@ -268,9 +270,10 @@ const Drawer: React.FC<Props> = (props) => {
   }, [closeDrawer]);
 
   const onClickLogo = useCallback(() => {
+    newChat();
     navigate('/');
     closeSmallDrawer();
-  }, [navigate, closeSmallDrawer]);
+  }, [newChat, navigate, closeSmallDrawer]);
 
   useEffect(() => {
     const desktop = window.matchMedia('(min-width: 1024px)');
@@ -292,53 +295,105 @@ const Drawer: React.FC<Props> = (props) => {
     <nav
       aria-label="Workspace navigation"
       className="flex size-full min-h-0 flex-col text-sm">
-      {!logoSrc && (
-        <button
-          type="button"
-          onClick={onClickLogo}
-          className="workspace-brand flex w-full shrink-0 items-center gap-3 p-5 text-left"
-          aria-label="BatteryPool AI home">
-          <span className="flex size-10 items-center justify-center rounded-xl bg-aws-sea-blue-light font-bold text-white">
+      <button
+        type="button"
+        onClick={onClickLogo}
+        className="flex shrink-0 items-center gap-3 px-5 pt-5 pb-4 text-left"
+        aria-label="BatteryPool AI home">
+        {logoSrc ? (
+          <img src={logoSrc} alt="" className="h-9 max-w-20 object-contain" />
+        ) : (
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-aws-sea-blue-light font-bold text-white">
             BP
           </span>
-          <span>
-            <span className="block text-base font-semibold">
-              BatteryPool AI
-            </span>
-            <span className="block text-xs opacity-55">Team workspace</span>
-          </span>
-        </button>
-      )}
-      {logoSrc && (
-        <div className="flex shrink-0 items-center justify-center border-b border-gray/20 bg-white px-4 py-5 dark:bg-aws-paper-dark">
-          <button
-            type="button"
-            onClick={onClickLogo}
-            className="flex w-full items-center justify-center focus:ring-2 focus:ring-white/60 focus:ring-offset-2 focus:ring-offset-transparent focus:outline-hidden">
-            <img
-              src={logoSrc}
-              alt={t('app.name')}
-              className="h-10 w-auto max-w-[170px]"
-              loading="lazy"
+        )}
+        <span className="text-base font-semibold tracking-tight">
+          BatteryPool AI
+        </span>
+      </button>
+      {!isAdminPanel && (
+        <div className="shrink-0 space-y-2 px-3 pb-3">
+          {drawerOptions.show.newChat && (
+            <DrawerItem
+              className="m-0 bg-aws-sea-blue-light font-medium text-white hover:bg-aws-sea-blue-hover-light dark:hover:bg-aws-sea-blue-hover-light"
+              icon={<PiPlus />}
+              to="/"
+              onClick={onClickNewChat}
+              labelComponent={t('button.newChat')}
             />
-          </button>
+          )}
+          {drawerOptions.show.conversationHistory && (
+            <DrawerItem
+              className="m-0 border border-gray/20 bg-white dark:bg-aws-paper-dark"
+              isActive={location.pathname === '/conversations'}
+              icon={<PiMagnifyingGlass />}
+              to="/conversations?search=1"
+              labelComponent="Search chats"
+              onClick={closeSmallDrawer}
+            />
+          )}
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-2">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 pb-3">
         {!isAdminPanel && (
           <>
-            {drawerOptions.show.newChat && (
-              <DrawerItem
-                isActive={false}
-                icon={<PiNotePencil />}
-                to="/"
-                onClick={onClickNewChat}
-                labelComponent={t('button.newChat')}
-              />
+            {drawerOptions.show.conversationHistory && (
+              <ExpandableDrawerGroup
+                label={t('app.conversationHistory')}
+                className="mt-1">
+                {conversations === undefined && (
+                  <div className="flex flex-col gap-2 p-2">
+                    <Skeleton className="h-10 w-full bg-aws-sea-blue-light/50 dark:bg-aws-sea-blue-dark/50" />
+                    <Skeleton className="h-10 w-full bg-aws-sea-blue-light/50 dark:bg-aws-sea-blue-dark/50" />
+                    <Skeleton className="h-10 w-full bg-aws-sea-blue-light/50 dark:bg-aws-sea-blue-dark/50" />
+                    <Skeleton className="h-10 w-full bg-aws-sea-blue-light/50 dark:bg-aws-sea-blue-dark/50" />
+                    <Skeleton className="h-10 w-full bg-aws-sea-blue-light/50 dark:bg-aws-sea-blue-dark/50" />
+                  </div>
+                )}
+                {conversations
+                  ?.slice(0, drawerOptions.displayCount.conversationHistory)
+                  .map((conversation, idx) => (
+                    <Item
+                      key={conversation.id}
+                      className="grow"
+                      label={conversation.title}
+                      conversationId={conversation.id}
+                      generatedTitle={idx === generateTitleIndex}
+                      updateTitle={props.updateConversationTitle}
+                      onClick={closeSmallDrawer}
+                      onDelete={() => props.onDeleteConversation(conversation)}
+                    />
+                  ))}
+
+                {conversations?.length === 0 && (
+                  <p className="px-4 py-2 text-xs opacity-70">
+                    Your chats will appear here.
+                  </p>
+                )}
+                {conversations &&
+                  conversations.length >
+                    drawerOptions.displayCount.conversationHistory && (
+                    <Button
+                      text
+                      rightIcon={<PiArrowRight />}
+                      className="w-full"
+                      onClick={() => {
+                        navigate('/conversations');
+                        closeSmallDrawer();
+                      }}>
+                      {t('bot.button.viewAll')}
+                    </Button>
+                  )}
+              </ExpandableDrawerGroup>
+            )}
+            {(drawerOptions.show.myBots || drawerOptions.show.discoverBots) && (
+              <div className="mx-3 mt-4 border-t border-gray/20 pt-3 pl-1 text-xs font-semibold text-dark-gray dark:text-light-gray">
+                Bots
+              </div>
             )}
             {drawerOptions.show.myBots && (
               <DrawerItem
-                isActive={false}
+                isActive={location.pathname === '/bot/my'}
                 icon={<PiListBullets />}
                 to="/bot/my"
                 labelComponent={getPageLabel('/bot/my')}
@@ -347,7 +402,7 @@ const Drawer: React.FC<Props> = (props) => {
             )}
             {drawerOptions.show.discoverBots && (
               <DrawerItem
-                isActive={false}
+                isActive={location.pathname === '/bot/discover'}
                 icon={<PiCompass />}
                 to="/bot/discover"
                 labelComponent={getPageLabel('/bot/discover')}
@@ -359,7 +414,7 @@ const Drawer: React.FC<Props> = (props) => {
             pinnedBots?.filter((bot) => bot.available).length ? (
               <ExpandableDrawerGroup
                 label={t('app.pinnedBots')}
-                className="border-t bg-white pt-1 dark:bg-aws-paper-dark">
+                className="mt-2">
                 {pinnedBots
                   .filter((bot) => bot.available)
                   .map((bot) => (
@@ -375,19 +430,10 @@ const Drawer: React.FC<Props> = (props) => {
               </ExpandableDrawerGroup>
             ) : null}
 
-            {drawerOptions.show.starredBots && (
+            {drawerOptions.show.starredBots && starredBots?.length ? (
               <ExpandableDrawerGroup
                 label={t('app.starredBots')}
-                className="border-t bg-white pt-1 dark:bg-aws-paper-dark">
-                {starredBots === undefined && (
-                  <div className="flex flex-col gap-2 p-2">
-                    <Skeleton className="h-10 w-full bg-aws-sea-blue-light/50 dark:bg-aws-sea-blue-dark/50" />
-                    <Skeleton className="h-10 w-full bg-aws-sea-blue-light/50 dark:bg-aws-sea-blue-dark/50" />
-                    <Skeleton className="h-10 w-full bg-aws-sea-blue-light/50 dark:bg-aws-sea-blue-dark/50" />
-                    <Skeleton className="h-10 w-full bg-aws-sea-blue-light/50 dark:bg-aws-sea-blue-dark/50" />
-                    <Skeleton className="h-10 w-full bg-aws-sea-blue-light/50 dark:bg-aws-sea-blue-dark/50" />
-                  </div>
-                )}
+                className="mt-2">
                 {starredBots
                   ?.slice(0, drawerOptions.displayCount.starredBots)
                   .map((bot) => (
@@ -407,7 +453,8 @@ const Drawer: React.FC<Props> = (props) => {
                     />
                   ))}
 
-                {starredBots && starredBots.length > 15 && (
+                {starredBots.length >
+                  drawerOptions.displayCount.starredBots && (
                   <Button
                     text
                     rightIcon={<PiArrowRight />}
@@ -420,21 +467,13 @@ const Drawer: React.FC<Props> = (props) => {
                   </Button>
                 )}
               </ExpandableDrawerGroup>
-            )}
+            ) : null}
 
-            {drawerOptions.show.recentlyUsedBots && (
+            {drawerOptions.show.recentlyUsedBots &&
+            recentlyUsedUnstarredBots?.length ? (
               <ExpandableDrawerGroup
                 label={t('app.recentlyUsedBots')}
-                className="border-t bg-white pt-1 dark:bg-aws-paper-dark">
-                {recentlyUsedUnstarredBots === undefined && (
-                  <div className="flex flex-col gap-2 p-2">
-                    <Skeleton className="h-10 w-full bg-aws-sea-blue-light/50 dark:bg-aws-sea-blue-dark/50" />
-                    <Skeleton className="h-10 w-full bg-aws-sea-blue-light/50 dark:bg-aws-sea-blue-dark/50" />
-                    <Skeleton className="h-10 w-full bg-aws-sea-blue-light/50 dark:bg-aws-sea-blue-dark/50" />
-                    <Skeleton className="h-10 w-full bg-aws-sea-blue-light/50 dark:bg-aws-sea-blue-dark/50" />
-                    <Skeleton className="h-10 w-full bg-aws-sea-blue-light/50 dark:bg-aws-sea-blue-dark/50" />
-                  </div>
-                )}
+                className="mt-2">
                 {recentlyUsedUnstarredBots
                   ?.slice(0, drawerOptions.displayCount.recentlyUsedBots)
                   .map((bot) => (
@@ -454,7 +493,8 @@ const Drawer: React.FC<Props> = (props) => {
                     />
                   ))}
 
-                {recentlyUsedUnstarredBots && (
+                {recentlyUsedUnstarredBots.length >
+                  drawerOptions.displayCount.recentlyUsedBots && (
                   <Button
                     text
                     rightIcon={<PiArrowRight />}
@@ -467,50 +507,7 @@ const Drawer: React.FC<Props> = (props) => {
                   </Button>
                 )}
               </ExpandableDrawerGroup>
-            )}
-
-            {drawerOptions.show.conversationHistory && (
-              <ExpandableDrawerGroup
-                label={t('app.conversationHistory')}
-                className="border-t bg-white pt-1 dark:bg-aws-paper-dark">
-                {conversations === undefined && (
-                  <div className="flex flex-col gap-2 p-2">
-                    <Skeleton className="h-10 w-full bg-aws-sea-blue-light/50 dark:bg-aws-sea-blue-dark/50" />
-                    <Skeleton className="h-10 w-full bg-aws-sea-blue-light/50 dark:bg-aws-sea-blue-dark/50" />
-                    <Skeleton className="h-10 w-full bg-aws-sea-blue-light/50 dark:bg-aws-sea-blue-dark/50" />
-                    <Skeleton className="h-10 w-full bg-aws-sea-blue-light/50 dark:bg-aws-sea-blue-dark/50" />
-                    <Skeleton className="h-10 w-full bg-aws-sea-blue-light/50 dark:bg-aws-sea-blue-dark/50" />
-                  </div>
-                )}
-                {conversations
-                  ?.slice(0, drawerOptions.displayCount.conversationHistory)
-                  .map((conversation, idx) => (
-                    <Item
-                      key={idx}
-                      className="grow"
-                      label={conversation.title}
-                      conversationId={conversation.id}
-                      generatedTitle={idx === generateTitleIndex}
-                      updateTitle={props.updateConversationTitle}
-                      onClick={closeSmallDrawer}
-                      onDelete={() => props.onDeleteConversation(conversation)}
-                    />
-                  ))}
-
-                {conversations && (
-                  <Button
-                    text
-                    rightIcon={<PiArrowRight />}
-                    className="w-full"
-                    onClick={() => {
-                      navigate('/conversations');
-                      closeSmallDrawer();
-                    }}>
-                    {t('bot.button.viewAll')}
-                  </Button>
-                )}
-              </ExpandableDrawerGroup>
-            )}
+            ) : null}
           </>
         )}
 
@@ -520,7 +517,13 @@ const Drawer: React.FC<Props> = (props) => {
               {t('app.adminConsoles')}
             </div>
             <DrawerItem
-              className="w-60"
+              isActive={location.pathname === '/admin/limits'}
+              icon={<PiChartLine />}
+              to="/admin/limits"
+              labelComponent="Employee usage & limits"
+              onClick={closeSmallDrawer}
+            />
+            <DrawerItem
               isActive={location.pathname === '/admin/shared-bot-analytics'}
               icon={<PiChartLine />}
               to="/admin/shared-bot-analytics"
@@ -528,7 +531,6 @@ const Drawer: React.FC<Props> = (props) => {
               onClick={closeSmallDrawer}
             />
             <DrawerItem
-              className="w-60"
               isActive={location.pathname === '/admin/api-management'}
               icon={<PiPlugs />}
               to="/admin/api-management"
@@ -536,7 +538,6 @@ const Drawer: React.FC<Props> = (props) => {
               onClick={closeSmallDrawer}
             />
             <DrawerItem
-              className="w-60"
               isActive={location.pathname === '/admin/models'}
               icon={<PiRobot />}
               to="/admin/models"
@@ -546,20 +547,30 @@ const Drawer: React.FC<Props> = (props) => {
           </>
         )}
       </div>
-      <div className="relative shrink-0 border-t border-gray/20 bg-white py-2 dark:bg-aws-ui-color-dark">
+      <div className="relative shrink-0 border-t border-gray/20 px-1 py-2">
+        {props.onShowUsage && (
+          <button
+            type="button"
+            className="mx-2 flex w-[calc(100%-1rem)] items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-aws-sea-blue-light/10"
+            onClick={() => {
+              closeSmallDrawer();
+              props.onShowUsage?.();
+            }}>
+            <PiChartLine aria-hidden="true" />
+            Your usage
+          </button>
+        )}
         {props.isAdmin && !isAdminPanel && (
           <DrawerItem
-            className="w-60"
             isActive={false}
             icon={<PiPresentationChart />}
-            to="/admin/shared-bot-analytics"
+            to="/admin/limits"
             labelComponent={t('app.adminConsoles')}
             onClick={closeSmallDrawer}
           />
         )}
         {isAdminPanel && (
           <DrawerItem
-            className="w-60"
             isActive={false}
             icon={<PiChatCenteredDotsDuotone />}
             to="/"
@@ -568,7 +579,7 @@ const Drawer: React.FC<Props> = (props) => {
           />
         )}
         <Menu
-          className="mx-2 flex h-10 w-60 justify-start"
+          className="mx-2 flex h-10 w-[calc(100%-1rem)] justify-start"
           onSignOut={props.onSignOut}
           onSelectLanguage={props.onSelectLanguage}
           onClearConversations={props.onClearConversations}
@@ -580,7 +591,7 @@ const Drawer: React.FC<Props> = (props) => {
 
   return (
     <>
-      <aside className="workspace-sidebar hidden h-full min-h-0 w-64 shrink-0 border-r border-gray/20 bg-white text-aws-font-color-light lg:flex dark:bg-aws-ui-color-dark dark:text-aws-font-color-dark">
+      <aside className="workspace-sidebar hidden h-full min-h-0 w-68 shrink-0 border-r border-gray/20 bg-[#f6f8fa] text-aws-font-color-light lg:flex dark:bg-aws-ui-color-dark dark:text-aws-font-color-dark">
         {sidebar}
       </aside>
       <Dialog
@@ -588,7 +599,7 @@ const Drawer: React.FC<Props> = (props) => {
         onClose={closeDrawer}
         className="relative z-40 lg:hidden">
         <div className="fixed inset-0 bg-black/40" aria-hidden="true" />
-        <Dialog.Panel className="workspace-sidebar fixed inset-y-0 left-0 w-64 max-w-[calc(100vw-3rem)] bg-white text-aws-font-color-light shadow-xl dark:bg-aws-ui-color-dark dark:text-aws-font-color-dark">
+        <Dialog.Panel className="workspace-sidebar fixed inset-y-0 left-0 w-68 max-w-[calc(100vw-3rem)] bg-[#f6f8fa] text-aws-font-color-light shadow-xl dark:bg-aws-ui-color-dark dark:text-aws-font-color-dark">
           <Dialog.Title className="sr-only">Workspace navigation</Dialog.Title>
           {sidebar}
           <ButtonIcon

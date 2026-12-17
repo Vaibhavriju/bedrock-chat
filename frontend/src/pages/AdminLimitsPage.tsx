@@ -10,6 +10,7 @@ import {
   UsageRule,
   UsageSnapshot,
 } from '../@types/usage-control';
+import EmployeeUsage from '../components/EmployeeUsage';
 import UsageSummary from '../components/UsageSummary';
 
 type LimitsResponse = {
@@ -174,7 +175,8 @@ export default function AdminLimitsPage() {
   }
   return (
     <div className="mx-auto w-full max-w-5xl p-5 sm:p-8">
-      <h1 className="text-3xl font-semibold">Usage limits</h1>
+      <h1 className="text-3xl font-semibold">Employee usage &amp; limits</h1>
+      <EmployeeUsage key={userName} />
       <p className="mt-3 text-sm leading-relaxed">
         Set a shared workspace cap, employee defaults, model caps, and
         individual overrides. Limits reset at midnight in India; monthly limits

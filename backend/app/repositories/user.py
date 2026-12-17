@@ -18,6 +18,25 @@ class TooManyRequestsError(Exception):
     pass
 
 
+def list_usage_employees(prefix: str, cursor: str | None):
+    """Return one Cognito page keyed by the same subject as generation counters."""
+    params = {"UserPoolId": USER_POOL_ID, "Limit": 25}
+    if prefix:
+        escaped = prefix.replace("\\", "\\\\").replace('"', '\\"')
+        params["Filter"] = f'email ^= "{escaped}"'
+    if cursor:
+        params["PaginationToken"] = cursor
+    response = client.list_users(**params)
+    employees = []
+    for user in response.get("Users", []):
+        attributes = {
+            attribute["Name"]: attribute["Value"] for attribute in user["Attributes"]
+        }
+        if attributes.get("email") and attributes.get("sub"):
+            employees.append((attributes["sub"], attributes["email"]))
+    return employees, response.get("PaginationToken")
+
+
 @retry(TooManyRequestsError, tries=3, delay=1)
 def find_users_by_email_prefix(prefix: str, limit: int = 10) -> list[UserWithoutGroups]:
     try:

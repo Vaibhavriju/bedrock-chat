@@ -244,3 +244,29 @@ class TestGetTitleModel(unittest.TestCase):
 
         result = get_title_model()
         self.assertEqual(result, "llama3-3-70b-instruct")
+
+
+def test_workspace_defaults_to_best_sonnet_allowed_for_the_employee(monkeypatch):
+    from types import SimpleNamespace
+    from app.routes import global_config as route
+    from app.usage_control import UsagePolicy, UserRule
+
+    email = "test@batterypool.com"
+    available = ["claude-v5.5-sonnet", "claude-v4.6-sonnet", "gpt-6.2-astra"]
+    monkeypatch.setattr(route, "get_global_available_models", lambda: available)
+    monkeypatch.setattr(route, "get_default_model", lambda: "claude-v4.6-sonnet")
+    monkeypatch.setattr(route, "read_policy", lambda: UsagePolicy())
+    request = SimpleNamespace(
+        state=SimpleNamespace(current_user=SimpleNamespace(email=email))
+    )
+    result = route.get_global_config(request)
+    assert result["defaultModel"] == "claude-v5.5-sonnet"
+    assert result["globalAvailableModels"] == available
+
+    policy = UsagePolicy(
+        users={email: UserRule(allowedModels=["claude-v4.6-sonnet", "gpt-6.2-astra"])}
+    )
+    monkeypatch.setattr(route, "read_policy", lambda: policy)
+    result = route.get_global_config(request)
+    assert result["defaultModel"] == "claude-v4.6-sonnet"
+    assert result["globalAvailableModels"] == available[1:]
